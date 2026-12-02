@@ -7,9 +7,19 @@ set -e
 REPO="https://github.com/bobypn01-star/kamera-stempel-lokasi"
 DIR="$HOME/kamera-stempel-lokasi"
 
-echo "== 1/4 Memasang Node.js dan git (beberapa menit) =="
-yes | pkg update -y -o Dpkg::Options::="--force-confold" || true
-pkg install -y nodejs-lts git curl
+echo "== 1/4 Memperbarui Termux & memasang Node.js dan git (beberapa menit) =="
+# Pembaruan PENUH wajib: pembaruan setengah jalan membuat curl/git rusak
+# (error "cannot locate symbol SSL_..." karena libcurl dan openssl tidak cocok).
+export DEBIAN_FRONTEND=noninteractive
+APT_OPTS='-y -o Dpkg::Options::=--force-confnew'
+apt-get update
+yes | apt-get $APT_OPTS full-upgrade
+yes | apt-get $APT_OPTS install nodejs-lts git curl openssl
+
+if ! git ls-remote "https://github.com/bobypn01-star/kamera-stempel-lokasi" >/dev/null 2>&1; then
+  echo "✗ git belum bisa mengunduh. Jalankan:  yes | pkg upgrade  lalu ulangi perintah pemasangan."
+  exit 1
+fi
 
 echo "== 2/4 Mengunduh kode =="
 if [ -d "$DIR/.git" ]; then
