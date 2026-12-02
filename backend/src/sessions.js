@@ -253,8 +253,16 @@ export class SessionManager {
           caption: caption || undefined,
           ...(t ? { jpegThumbnail: t.thumb, width: t.width, height: t.height } : {}),
         };
-    const msg = await withTimeout(s.sock.sendMessage(target.jid, content), SEND_TIMEOUT_MS, 'Pengiriman');
-    return { messageId: msg?.key?.id ?? null };
+    try {
+      const msg = await withTimeout(s.sock.sendMessage(target.jid, content), SEND_TIMEOUT_MS, 'Pengiriman');
+      return { messageId: msg?.key?.id ?? null };
+    } catch (err) {
+      s.lastSendAt = 0; // gagal: boleh langsung coba lagi tanpa menunggu 5 detik
+      throw Object.assign(new Error(`WhatsApp menolak/ gagal mengirim: ${err.message}`), {
+        status: 502,
+        stack: err.stack,
+      });
+    }
   }
 
   async logout(deviceId) {

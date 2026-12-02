@@ -31,6 +31,19 @@ case "$1" in
     if running && healthy; then echo "✓ Server berjalan"; else echo "✗ Server mati. Jalankan: ksl start"; fi
     ;;
   log) tail -n 50 -f "$LOG" ;;
+  galat)
+    # 10 peringatan/galat terakhir, dalam format mudah dibaca.
+    grep -E '"level":(40|50)' "$LOG" 2>/dev/null | tail -n 10 | node -e '
+      const lines = require("fs").readFileSync(0, "utf8").trim().split("\n").filter(Boolean);
+      if (!lines.length) { console.log("Tidak ada galat tercatat."); process.exit(0); }
+      for (const l of lines) {
+        try {
+          const j = JSON.parse(l);
+          const t = new Date(j.time).toLocaleTimeString("id-ID");
+          console.log(`[${t}] ${j.msg || ""} ${j.status || ""} ${j.error || j.err?.message || j.err || ""}`.trim());
+        } catch { console.log(l.slice(0, 200)); }
+      }'
+    ;;
   cek)
     echo "node     : $(node -v 2>&1 | head -1)"
     echo "kode     : $([ -f "$DIR/src/server.js" ] && echo ada || echo TIDAK ADA)"
@@ -50,5 +63,5 @@ case "$1" in
       (cd "$DIR" && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund) && \
       cp "$DIR/termux/ksl" "$PREFIX/bin/ksl" && "$0" restart
     ;;
-  *) echo "Pakai: ksl start | stop | restart | status | log | key | cek | update" ;;
+  *) echo "Pakai: ksl start | stop | restart | status | log | galat | key | cek | update" ;;
 esac

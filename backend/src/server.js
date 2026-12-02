@@ -68,7 +68,10 @@ const route = (fn) => async (req, res) => {
     res.json(await fn(req, res));
   } catch (err) {
     const status = err.status || 500;
-    if (status >= 500) logger.error({ err: err.message }, 'Kesalahan server');
+    // Catat semua kegagalan agar mudah dilacak lewat `ksl log`.
+    const info = { path: req.path, status, error: err.message };
+    if (status >= 500) logger.error({ ...info, stack: err.stack }, 'Gagal');
+    else logger.warn(info, 'Ditolak');
     res.status(status).json({ error: err.message || 'Kesalahan server' });
   }
 };
