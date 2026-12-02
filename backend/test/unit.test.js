@@ -58,3 +58,23 @@ test('thumbnail jimp untuk foto (tanpa sharp)', async () => {
   assert.ok(t && t.thumb.length > 100);
   assert.deepEqual([t.width, t.height], [300, 400]);
 });
+
+test('kirim menunggu sambungan WhatsApp pulih (sesi baru setelah reconnect)', async () => {
+  const { SessionManager } = await import('../src/sessions.js');
+  const m = new SessionManager({ dataDir: '/tmp', key: Buffer.alloc(32), logger: { warn() {}, info() {}, error() {} } });
+  const id = m.folderId('device_test_1234567890');
+
+  // Sedang menyambung ulang → setelah 300 ms muncul objek sesi BARU yang tersambung.
+  m.sessions.set(id, { status: 'connecting' });
+  const fresh = { status: 'connected', marker: 'baru' };
+  setTimeout(() => m.sessions.set(id, fresh), 300);
+  assert.equal(await m.waitConnected('device_test_1234567890', 3000), fresh);
+
+  // Belum pernah ditautkan → langsung ditolak, tidak menunggu.
+  m.sessions.set(id, { status: 'idle' });
+  await assert.rejects(m.waitConnected('device_test_1234567890', 3000), (e) => e.status === 409);
+
+  // Tidak pulih dalam batas waktu → 503.
+  m.sessions.set(id, { status: 'connecting' });
+  await assert.rejects(m.waitConnected('device_test_1234567890', 600), (e) => e.status === 503);
+});

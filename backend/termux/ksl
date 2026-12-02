@@ -40,7 +40,8 @@ case "$1" in
         try {
           const j = JSON.parse(l);
           const t = new Date(j.time).toLocaleTimeString("id-ID");
-          console.log(`[${t}] ${j.msg || ""} ${j.status || ""} ${j.error || j.err?.message || j.err || ""}`.trim());
+          const extra = [j.status, j.code && "kode " + j.code, j.error || j.reason || j.err?.message || j.err].filter(Boolean).join(" | ");
+          console.log(`[${t}] ${j.msg || ""} ${extra}`.trim());
         } catch { console.log(l.slice(0, 200)); }
       }'
     ;;

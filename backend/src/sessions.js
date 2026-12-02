@@ -150,6 +150,10 @@ export class SessionManager {
         const code = lastDisconnect?.error?.output?.statusCode;
         const wasRegistered = sock.authState.creds.registered;
         if (session.stopped) return;
+        this.logger.warn(
+          { code, reason: lastDisconnect?.error?.message },
+          'WhatsApp terputus, menyambung ulang',
+        );
 
         if (code === DisconnectReason.loggedOut) {
           session.status = 'logged_out';
@@ -197,6 +201,26 @@ export class SessionManager {
     }
   }
 
+  /**
+   * Tunggu sampai WhatsApp tersambung (mis. sedang menyambung ulang setelah
+   * sinyal putus). Sesi diambil ulang setiap kali karena penyambungan ulang
+   * membuat objek sesi baru.
+   */
+  async waitConnected(deviceId, timeoutMs = 25_000) {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const s = this.get(deviceId);
+      if (s?.status === 'connected') return s;
+      if (!s || !['connecting'].includes(s.status)) {
+        throw Object.assign(new Error('WhatsApp belum tertaut'), { status: 409 });
+      }
+      if (Date.now() > until) {
+        throw Object.assign(new Error('WhatsApp sedang menyambung ulang. Coba lagi sebentar.'), { status: 503 });
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+
   requireConnected(deviceId) {
     const s = this.get(deviceId);
     if (!s || s.status !== 'connected') {
@@ -225,7 +249,7 @@ export class SessionManager {
    * Kirim foto. `buffer` hanya ada di memori dan tidak pernah ditulis ke disk.
    */
   async sendPhoto(deviceId, { to, buffer, mimetype, caption, asDocument, fileName }, minIntervalMs) {
-    const s = this.requireConnected(deviceId);
+    const s = await this.waitConnected(deviceId);
     const now = Date.now();
     const wait = s.lastSendAt + minIntervalMs - now;
     if (wait > 0) {
