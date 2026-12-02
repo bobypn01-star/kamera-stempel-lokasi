@@ -116,12 +116,18 @@ app.get('/api/check-number', route((req) => manager.checkNumber(req.deviceId, re
 
 app.post(
   '/api/send',
+  (req, _res, next) => {
+    logger.info({ bytes: Number(req.get('content-length')) || null }, 'Permintaan kirim masuk');
+    req.on('aborted', () => logger.warn('Unggahan foto terputus di tengah jalan (koneksi dari aplikasi putus)'));
+    next();
+  },
   upload.single('photo'),
   route(async (req) => {
     if (!req.file) {
       throw Object.assign(new Error('Foto (JPEG/PNG) wajib dilampirkan di field "photo"'), { status: 400 });
     }
     const started = Date.now();
+    logger.info({ bytes: req.file.size, thumb: !!req.body.thumb }, 'Foto diterima, mengirim ke WhatsApp');
     try {
       const result = await manager.sendPhoto(
         req.deviceId,
@@ -145,8 +151,9 @@ app.post(
   }),
 );
 
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : err.status || 500;
+  logger.warn({ path: req.path, status, error: err.message }, 'Permintaan gagal diurai');
   res.status(status).json({ error: err.message || 'Kesalahan server' });
 });
 

@@ -38,9 +38,10 @@ case "$1" in
       for (const l of require("fs").readFileSync(0, "utf8").split("\n")) {
         if (!l.trim()) continue;
         let j; try { j = JSON.parse(l); } catch { out.push("   " + l.slice(0, 160)); continue; }
-        if ((j.level ?? 0) < 40) continue;
+        const trace = /^(Server Kamera|Permintaan kirim|Foto diterima|Foto terkirim)/.test(j.msg || "");
+        if ((j.level ?? 0) < 40 && !trace) continue;
         const t = new Date(j.time).toLocaleTimeString("id-ID");
-        const extra = [j.status, j.code != null && "kode " + j.code, j.error || j.reason || j.err?.message || j.err]
+        const extra = [j.status, j.code != null && "kode " + j.code, j.bytes && Math.round(j.bytes / 1024) + " KB", j.ms && j.ms + " ms", j.error || j.reason || j.err?.message || j.err]
           .filter(Boolean).join(" | ");
         out.push(`[${t}] ${j.msg || ""} ${extra}`.trim());
       }

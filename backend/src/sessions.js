@@ -143,7 +143,7 @@ export class SessionManager {
           id: sock.user?.id?.split(':')[0]?.split('@')[0] ?? null,
           name: sock.user?.name ?? sock.user?.notify ?? null,
         };
-        this.logger.info({ wa: id.slice(0, 8) }, 'WhatsApp tersambung');
+        this.logger.warn({ wa: id.slice(0, 8) }, 'WhatsApp tersambung');
       }
 
       if (connection === 'close') {
