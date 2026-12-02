@@ -1,0 +1,43 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Pengendali server Kamera Stempel Lokasi di Termux.
+DIR="$HOME/kamera-stempel-lokasi/backend"
+PIDFILE="$HOME/.ksl.pid"
+LOG="$HOME/.ksl.log"
+
+running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+healthy() { curl -fs -m 3 http://127.0.0.1:3000/health >/dev/null 2>&1; }
+
+case "$1" in
+  start)
+    if running; then [ "$2" = "--quiet" ] || echo "Server sudah berjalan."; exit 0; fi
+    command -v termux-wake-lock >/dev/null && termux-wake-lock
+    cd "$DIR" || exit 1
+    nohup node --env-file=.env src/server.js >> "$LOG" 2>&1 &
+    echo $! > "$PIDFILE"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do healthy && break; sleep 1; done
+    if [ "$2" != "--quiet" ]; then
+      if healthy; then echo "✓ Server berjalan di http://127.0.0.1:3000"; else echo "✗ Server gagal menyala. Lihat: ksl log"; fi
+    fi
+    ;;
+  stop)
+    running && kill "$(cat "$PIDFILE")" && echo "Server dihentikan."
+    rm -f "$PIDFILE"
+    command -v termux-wake-unlock >/dev/null && termux-wake-unlock
+    ;;
+  restart) "$0" stop; sleep 1; "$0" start ;;
+  status)
+    if running && healthy; then echo "✓ Server berjalan"; else echo "✗ Server mati. Jalankan: ksl start"; fi
+    ;;
+  log) tail -n 50 -f "$LOG" ;;
+  key)
+    echo "Isi di aplikasi (Atur → Akun & tujuan WhatsApp):"
+    echo "  Alamat server : http://127.0.0.1:3000"
+    echo "  API key       : $(grep '^API_KEY=' "$DIR/.env" | cut -d= -f2)"
+    ;;
+  update)
+    git -C "$HOME/kamera-stempel-lokasi" pull --ff-only && \
+      (cd "$DIR" && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund) && \
+      cp "$DIR/termux/ksl" "$PREFIX/bin/ksl" && "$0" restart
+    ;;
+  *) echo "Pakai: ksl start | stop | restart | status | log | key | update" ;;
+esac

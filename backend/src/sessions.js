@@ -9,6 +9,22 @@ import { normalizePhone, toJid } from './phone.js';
 
 const SEND_TIMEOUT_MS = 30_000;
 
+/**
+ * Thumbnail kecil untuk pratinjau di chat. Dibuat sendiri dengan jimp (murni JavaScript)
+ * karena Baileys 7 tidak mengenali jimp v1, dan `sharp` tidak tersedia di Termux/Android.
+ */
+export async function makeThumbnail(buffer) {
+  try {
+    const { Jimp, ResizeStrategy } = await import('jimp');
+    const img = await Jimp.read(buffer);
+    const original = { width: img.width, height: img.height };
+    const thumb = await img.resize({ w: 48, mode: ResizeStrategy.BILINEAR }).getBuffer('image/jpeg', { quality: 50 });
+    return { thumb, ...original };
+  } catch {
+    return null; // tanpa thumbnail foto tetap terkirim
+  }
+}
+
 function withTimeout(promise, ms, label) {
   let timer;
   return Promise.race([
@@ -228,9 +244,15 @@ export class SessionManager {
     }
 
     s.lastSendAt = now;
+    const t = await makeThumbnail(buffer);
     const content = asDocument
       ? { document: buffer, mimetype, fileName: fileName || 'foto.jpg', caption: caption || undefined }
-      : { image: buffer, mimetype, caption: caption || undefined };
+      : {
+          image: buffer,
+          mimetype,
+          caption: caption || undefined,
+          ...(t ? { jpegThumbnail: t.thumb, width: t.width, height: t.height } : {}),
+        };
     const msg = await withTimeout(s.sock.sendMessage(target.jid, content), SEND_TIMEOUT_MS, 'Pengiriman');
     return { messageId: msg?.key?.id ?? null };
   }

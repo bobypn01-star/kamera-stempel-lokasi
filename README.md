@@ -26,7 +26,7 @@ kamera-stempel-lokasi/
 | Tautkan WA via pairing code / QR | ✅ | Pairing code untuk HP yang sama, QR dari HP lain |
 | Pilih kontak/grup + tujuan default | ✅ | Nomor dicek terdaftar di WA; daftar grup dimuat dari akun |
 | Status kirim + fallback Share | ✅ | "Kirim manual" membuka menu Bagikan sistem |
-| Foto dihapus dari server | ✅ | Foto hanya di RAM server, tidak pernah ditulis ke disk |
+| Foto dihapus dari server | ✅ | Foto diterima di memori; file sementara Baileys dihapus segera setelah terkirim |
 | Pengaturan overlay | ✅ | Tanggal/jam/tempat/alamat/koordinat, posisi, ukuran |
 | Nice-to-have: dokumen, posisi/ukuran, caption | ✅ | Semua di Pengaturan |
 | Batas laju 1 foto / 5 dtk | ✅ | Di server (`SEND_INTERVAL_MS`) |
@@ -42,7 +42,37 @@ pakai **nomor kedua**, kirim hanya ke kontak yang Anda kenal, jangan kirim massa
 
 ---
 
-## Langkah 1 — Jalankan server (backend)
+## Pakai hanya dengan HP (Termux) — gratis
+
+Server WhatsApp (Baileys) bisa berjalan langsung di HP yang sama memakai **Termux**.
+Foto tidak pernah keluar dari HP kecuali ke WhatsApp.
+
+1. **Pasang APK**: buka `github.com/bobypn01-star/kamera-stempel-lokasi/releases/latest`,
+   unduh `KameraStempelLokasi.apk`, buka file-nya (izinkan *Instal aplikasi tidak dikenal*).
+2. **Pasang Termux dari F-Droid** (f-droid.org → cari *Termux*). Versi di Play Store sudah usang.
+3. Buka Termux, tempel perintah ini, tekan Enter, tunggu ±5–10 menit:
+   ```
+   curl -fsSL https://raw.githubusercontent.com/bobypn01-star/kamera-stempel-lokasi/main/backend/termux/install.sh | bash
+   ```
+   Di akhir muncul **API key**. Tekan lama untuk menyalin.
+4. Di aplikasi: ⚙️ Atur → *Akun & tujuan* → **Pakai server di HP ini (Termux)** → tempel API key →
+   *Simpan & tes koneksi* → tautkan WhatsApp dengan **Kode (HP ini)**.
+5. Agar server tidak dimatikan Android: Pengaturan HP → Aplikasi → Termux → Baterai → **Tidak dibatasi**.
+   Server menyala otomatis setiap Termux dibuka. Cukup buka Termux sekali sebelum bekerja.
+
+Perintah di Termux:
+
+| Perintah | Fungsi |
+|---|---|
+| `ksl status` | Cek server menyala |
+| `ksl start` / `ksl stop` | Nyalakan / matikan server |
+| `ksl key` | Tampilkan alamat server & API key |
+| `ksl log` | Lihat catatan server (keluar: Ctrl+C) |
+| `ksl update` | Ambil versi terbaru & nyalakan ulang |
+
+---
+
+## Langkah 1 — Jalankan server (backend) di VPS / komputer (opsional)
 
 Server harus menyala 24 jam dan bisa dijangkau dari HP (HTTPS). Pilihan termurah: VPS kecil,
 Railway, Render, Fly.io, atau komputer sendiri + Cloudflare Tunnel.

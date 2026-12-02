@@ -51,7 +51,13 @@ async function call<T>(cfg: ApiConfig, path: string, init: RequestInit = {}, tim
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if ((err as Error).name === 'AbortError') throw new ApiError('Server tidak merespons (timeout)', 0);
-    throw new ApiError('Tidak dapat terhubung ke server. Periksa internet & alamat server.', 0);
+    const local = /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(cfg.serverUrl);
+    throw new ApiError(
+      local
+        ? 'Server di Termux tidak aktif. Buka Termux lalu ketik: ksl start'
+        : 'Tidak dapat terhubung ke server. Periksa internet & alamat server.',
+      0,
+    );
   } finally {
     clearTimeout(timer);
   }

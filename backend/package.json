@@ -15,6 +15,7 @@
   "dependencies": {
     "baileys": "^7.0.0",
     "express": "^5.3.0",
+    "jimp": "^1.7.0",
     "multer": "^2.5.0",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4"

@@ -5,6 +5,9 @@ import { useApp } from '../AppContext';
 import { Btn, C, Card, Field, Notice, Screen, Segmented } from '../components/ui';
 import { newId } from '../storage';
 
+const LOCAL_URL = 'http://127.0.0.1:3000';
+const isLocal = (url: string) => /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
+
 const STATUS_TEXT: Record<string, string> = {
   idle: 'Belum tertaut',
   connecting: 'Menghubungkan…',
@@ -50,11 +53,19 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
 
   const saveServer = async () => {
     const url = serverUrl.trim().replace(/\/+$/, '');
-    if (!/^https?:\/\//.test(url)) return Alert.alert('Alamat server harus diawali https://');
+    if (!/^https?:\/\//.test(url)) return Alert.alert('Alamat server harus diawali http:// atau https://');
+    if (apiKey.trim().length < 16) return Alert.alert('API key belum benar', 'Di Termux ketik: ksl key');
     setTesting(true);
     const ok = await api.health(url);
     setTesting(false);
-    if (!ok) return Alert.alert('Server tidak dapat dihubungi', 'Periksa alamat server dan koneksi internet.');
+    if (!ok) {
+      return Alert.alert(
+        'Server tidak dapat dihubungi',
+        isLocal(url)
+          ? 'Buka aplikasi Termux dan pastikan server menyala (ketik: ksl status).'
+          : 'Periksa alamat server dan koneksi internet.',
+      );
+    }
     updateSettings({ serverUrl: url, apiKey: apiKey.trim() });
   };
 
@@ -101,11 +112,15 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
       </Notice>
 
       <Card title="1. Server">
+        <Text style={styles.hint}>
+          Server WhatsApp berjalan di aplikasi Termux pada HP ini. Belum dipasang? Lihat panduan di README.
+        </Text>
+        <Btn label="Pakai server di HP ini (Termux)" kind="secondary" onPress={() => setServerUrl(LOCAL_URL)} />
         <Field
           label="Alamat server"
           value={serverUrl}
           onChangeText={setServerUrl}
-          placeholder="https://server-anda.example.com"
+          placeholder="http://127.0.0.1:3000"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -114,7 +129,7 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
           label="API key"
           value={apiKey}
           onChangeText={setApiKey}
-          placeholder="API_KEY dari file .env server"
+          placeholder="Di Termux ketik: ksl key"
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry

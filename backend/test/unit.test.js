@@ -49,3 +49,12 @@ test('auth state tersimpan terenkripsi, bisa dibaca ulang, dan dihapus', async (
   await assert.rejects(readdir(join(dir, 's')));
   await rm(dir, { recursive: true, force: true });
 });
+
+test('thumbnail jimp untuk foto (tanpa sharp)', async () => {
+  const { Jimp } = await import('jimp');
+  const jpg = await new Jimp({ width: 300, height: 400, color: 0x1e783cff }).getBuffer('image/jpeg');
+  const { makeThumbnail } = await import('../src/sessions.js');
+  const t = await makeThumbnail(jpg);
+  assert.ok(t && t.thumb.length > 100);
+  assert.deepEqual([t.width, t.height], [300, 400]);
+});

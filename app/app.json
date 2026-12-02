@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kamera Stempel Lokasi",
     "slug": "kamera-stempel-lokasi",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -43,10 +43,20 @@
         {
           "photosPermission": false,
           "savePhotosPermission": "Foto berstempel disimpan ke galeri Anda.",
-          "granularPermissions": ["photo"]
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
     ]
   }
 }

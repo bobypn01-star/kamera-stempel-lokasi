@@ -8,6 +8,8 @@ import { deriveKey } from './encryptedAuthState.js';
 import { SessionManager } from './sessions.js';
 
 const PORT = Number(process.env.PORT || 3000);
+// Di Termux pakai 127.0.0.1 agar server hanya bisa diakses dari HP itu sendiri.
+const HOST = process.env.HOST || '0.0.0.0';
 const API_KEY = process.env.API_KEY || '';
 const DATA_DIR = resolve(process.env.DATA_DIR || './data/sessions');
 const SEND_INTERVAL_MS = Number(process.env.SEND_INTERVAL_MS || 5000);
@@ -125,7 +127,7 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: err.message || 'Kesalahan server' });
 });
 
-app.listen(PORT, () => {
-  logger.info(`Server Kamera Stempel Lokasi berjalan di port ${PORT}`);
+app.listen(PORT, HOST, () => {
+  logger.info(`Server Kamera Stempel Lokasi berjalan di http://${HOST}:${PORT}`);
   manager.restoreAll().catch((err) => logger.error({ err }, 'Gagal memulihkan sesi'));
 });
