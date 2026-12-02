@@ -2,7 +2,7 @@
 
 Foto, stempel lokasi, kirim. Semua dalam satu ketukan.
 
-Aplikasi kamera Android/iOS yang menempelkan **tanggal, jam, nama tempat, alamat** (dan koordinat opsional)
+Aplikasi kamera Android/iOS yang menempelkan **tanggal, jam, nama tempat, alamat**
 langsung ke piksel foto, menyimpannya ke galeri, lalu **mengirim otomatis ke WhatsApp** kontak/grup pilihan.
 
 ```
@@ -16,18 +16,18 @@ kamera-stempel-lokasi/
 
 | Fitur PRD | Status | Catatan |
 |---|---|---|
-| Kamera + overlay realtime | ✅ | Jam berdetik tiap detik; overlay pratinjau = hasil foto (3:4) |
-| **Template lokasi manual** | ✅ | Mis. `SD Layungsari` → `Kp. Layungsari, Desa Tanggeung` |
-| Deteksi template otomatis | ✅ | Template yang punya koordinat dipakai otomatis jika Anda dalam radius 50–500 m |
-| Alamat dari GPS | ✅ | Geocoder bawaan Android/iOS (gratis, tanpa API key) |
-| Indikator "Mencari lokasi…" + peringatan | ✅ | Tombol rana kuning & dialog sebelum memotret tanpa lokasi |
+| **Alur: pilih lokasi → kamera → kirim** | ✅ | Layar pertama adalah daftar lokasi; kamera terbuka setelah lokasi dipilih |
+| **Lokasi manual (tanpa GPS)** | ✅ | Hemat baterai. Mis. `SD Layungsari` → `Kp. Layungsari, Desa Tanggeung`. Bisa ditambah, diubah, dihapus |
+| Kamera + stempel realtime | ✅ | Jam berdetik tiap detik; stempel pratinjau = hasil foto (3:4) |
+| Status kesiapan WhatsApp | ✅ | Kartu di layar lokasi: siap kirim / server Termux mati / belum ditautkan |
+| **Hapus foto galeri otomatis 24 jam** | ✅ | Tanpa dialog (modul Android `ksl-media`); bisa dimatikan |
 | Simpan ke galeri sebelum kirim | ✅ | Tetap tersimpan walau kirim gagal |
 | Auto-kirim WhatsApp | ✅ | Langsung terkirim ke tujuan default setelah memotret (bisa dimatikan) |
 | Tautkan WA via pairing code / QR | ✅ | Pairing code untuk HP yang sama, QR dari HP lain |
 | Pilih kontak/grup + tujuan default | ✅ | Nomor dicek terdaftar di WA; daftar grup dimuat dari akun |
 | Status kirim + fallback Share | ✅ | "Kirim manual" membuka menu Bagikan sistem |
 | Foto dihapus dari server | ✅ | Foto diterima di memori; file sementara Baileys dihapus segera setelah terkirim |
-| Pengaturan overlay | ✅ | Tanggal/jam/tempat/alamat/koordinat, posisi, ukuran |
+| Pengaturan stempel | ✅ | Tanggal/jam/tempat/alamat, posisi, ukuran |
 | Nice-to-have: dokumen, posisi/ukuran, caption | ✅ | Semua di Pengaturan |
 | Batas laju 1 foto / 5 dtk | ✅ | Di server (`SEND_INTERVAL_MS`) |
 | Sesi WA terenkripsi, bisa diputus | ✅ | AES-256-GCM, tombol "Putuskan WhatsApp" |
@@ -143,33 +143,32 @@ Untuk iOS (TestFlight) dibutuhkan akun Apple Developer: `npx eas-cli@latest buil
 
 ## Langkah 4 — Pakai aplikasi
 
-1. Buka aplikasi → **Berikan izin** (kamera, lokasi, galeri).
-2. **Tautkan WhatsApp**: isi alamat server + API key → *Simpan & tes koneksi*.
-3. Pilih **Kode (HP ini)**, isi nomor WA → muncul kode 8 huruf. Di WhatsApp:
-   *Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon saja* → masukkan kode.
-4. **Tujuan pengiriman**: tambah nomor atasan atau muat daftar grup. Tujuan pertama otomatis jadi default.
-5. **Template lokasi** (⚙️ Atur → Template lokasi → *Tambah template*):
-   - Nama: `SD Layungsari`, Alamat: `Kp. Layungsari, Desa Tanggeung`
-   - Saat berada di lokasi, tekan **Pakai lokasi saat ini** agar template terdeteksi otomatis di kunjungan berikutnya.
-6. Di kamera, chip **📍** di atas menunjukkan sumber lokasi; ketuk untuk memilih template secara manual.
-7. Potret → foto berstempel tersimpan ke galeri → otomatis terkirim. Gagal? Tekan **Coba lagi** atau **Kirim manual**.
-
-### Mode lokasi
-
-| Mode | Perilaku |
-|---|---|
-| **Otomatis** (default) | Template terdekat (dalam radius) jika ada; selain itu alamat GPS |
-| **Template** | Selalu template yang dipilih, di mana pun |
-| **GPS** | Selalu alamat dari GPS |
+1. Buka aplikasi → **Berikan izin** (kamera & galeri — tidak perlu izin lokasi).
+2. **Tautkan WhatsApp** (⚙️ → *Akun & tujuan*): *Pakai server di HP ini (Termux)* → tempel API key →
+   *Simpan & tes koneksi* → **Kode (HP ini)** → isi nomor WA → masukkan kode di
+   WhatsApp: *Perangkat tertaut → Tautkan perangkat → Tautkan dengan nomor telepon saja*.
+3. **Tujuan pengiriman**: tambah nomor atasan atau muat daftar grup. Tujuan pertama otomatis jadi default.
+4. **Tambah lokasi** di layar utama: Nama `SD Layungsari`, Alamat `Kp. Layungsari, Desa Tanggeung`.
+   Ubah/hapus lewat tombol ⋮ di samping lokasi.
+5. **Setiap kunjungan**: ketuk lokasi → kamera terbuka → potret → foto tersimpan & terkirim otomatis →
+   *Foto berikutnya* untuk lanjut di lokasi yang sama.
+6. Foto di galeri terhapus otomatis **24 jam** setelah diambil (saat aplikasi dibuka/terbuka).
+   Matikan di ⚙️ → *Galeri* bila tidak diinginkan.
 
 ## Catatan teknis
 
 - **Overlay ditanam ke foto** dengan menyusun foto + stempel lalu "memotret" tampilannya
   (`react-native-view-shot`). Resolusi hasil ≈ resolusi layar (mis. 1080×1440) — cukup untuk WhatsApp
   dan membuat upload cepat. Foto mentah tanpa stempel dihapus dari cache.
-- **Geocoding** memakai geocoder bawaan OS (`expo-location`), gratis. Butuh internet; jika offline,
-  alamat terakhir dipertahankan atau gunakan template.
-- **Privasi**: lokasi hanya dikirim ke geocoder OS; foto ke server Anda sendiri hanya untuk diteruskan;
+- **Tanpa GPS**: nama tempat & alamat diisi manual, jadi aplikasi tidak meminta izin lokasi dan hemat baterai.
+- **Hapus otomatis 24 jam**: setiap foto yang disimpan dicatat (ID galeri + waktu). Saat aplikasi dibuka,
+  kembali ke depan, atau tiap 10 menit selama terbuka, foto berumur ≥ 24 jam dihapus lewat modul lokal
+  `app/modules/ksl-media` (`ContentResolver.delete`, tanpa dialog untuk foto milik aplikasi sendiri).
+  Foto dari instalasi sebelumnya ditolak sistem → bisa dihapus sekali lewat ⚙️ → *Galeri* (dengan dialog Android).
+  Penghapusan tidak berjalan saat aplikasi tertutup sama sekali.
+- **Desain**: arah *Minimalism & Swiss Style* dari skill `ui-ux-pro-max` — token warna di `app/src/theme.ts`,
+  ikon vektor Ionicons, target sentuh ≥ 48dp, semua tombol berlabel untuk pembaca layar.
+- **Privasi**: foto dikirim ke server Anda sendiri (Termux di HP yang sama) hanya untuk diteruskan;
   caption hanya berisi elemen yang aktif di stempel; statistik disimpan lokal tanpa data pribadi.
 - **Aksesibilitas**: teks stempel putih di latar hitam 58% + bayangan; tombol berlabel untuk pembaca layar;
   warna utama #0B7A43 (kontras AA).
@@ -178,8 +177,8 @@ Untuk iOS (TestFlight) dibutuhkan akun Apple Developer: `npx eas-cli@latest buil
 
 - Penautan & pengiriman WhatsApp sungguhan (jaringan sandbox memblokir `web.whatsapp.com`).
   Logika server sudah diuji (10 tes), dan server sudah dicoba menyambung — hanya terhalang jaringan.
-- Kamera/GPS di HP fisik. Antarmuka sudah dicoba di browser dengan kamera & GPS palsu,
-  bundle Android berhasil dikompilasi, dan TypeScript bersih.
+- Kamera di HP fisik dan modul hapus otomatis (`ksl-media`) — antarmuka dicoba di browser dengan
+  kamera palsu, bundle Android berhasil dikompilasi, TypeScript bersih; modul Kotlin dikompilasi di build APK.
 
 Uji di HP sungguhan sebelum beta: potret → overlay → simpan → kirim (Definition of Done PRD).
 

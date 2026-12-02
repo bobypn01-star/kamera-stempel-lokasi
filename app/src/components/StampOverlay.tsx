@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { formatCoords, formatDate, formatTime, timezoneLabel } from '../format';
+import { formatDate, formatTime, timezoneLabel } from '../format';
+import { T } from '../theme';
 import type { OverlaySettings, StampData } from '../types';
 
 const SIZE_FACTOR = { S: 0.03, M: 0.037, L: 0.046 } as const;
@@ -9,24 +10,20 @@ interface Props {
   overlay: OverlaySettings;
   /** Lebar area foto (px layout). Ukuran teks proporsional terhadap lebar ini. */
   width: number;
-  /** Teks pengganti saat lokasi belum ada (hanya untuk pratinjau kamera). */
-  placeholder?: string | null;
 }
 
 /**
  * Stempel waktu & lokasi. Dipakai di pratinjau kamera DAN saat menyusun foto
  * akhir, sehingga tampilan pratinjau sama dengan hasil foto.
  */
-export function StampOverlay({ stamp, overlay: o, width, placeholder }: Props) {
+export function StampOverlay({ stamp, overlay: o, width }: Props) {
   const fs = width * SIZE_FACTOR[o.size];
   const m = width * 0.03;
   const showWhen = o.showTime || o.showDate;
   const placeName = o.showPlace ? stamp.placeName : null;
   const address = o.showAddress ? stamp.address : null;
-  const coords = o.showCoords && stamp.lat != null && stamp.lng != null ? formatCoords(stamp.lat, stamp.lng) : null;
-  const pending = !placeName && !address && (o.showPlace || o.showAddress) ? placeholder : null;
 
-  if (!showWhen && !placeName && !address && !coords && !pending) return null;
+  if (!showWhen && !placeName && !address) return null;
 
   const t = (size: number, extra?: object) => [styles.text, { fontSize: fs * size, lineHeight: fs * size * 1.25 }, extra];
 
@@ -73,16 +70,6 @@ export function StampOverlay({ stamp, overlay: o, width, placeholder }: Props) {
           {address}
         </Text>
       ) : null}
-      {pending ? (
-        <Text allowFontScaling={false} style={t(0.95, [styles.pending, { marginTop: fs * 0.35 }])}>
-          {pending}
-        </Text>
-      ) : null}
-      {coords ? (
-        <Text allowFontScaling={false} style={t(0.85, styles.dim)}>
-          {coords}
-        </Text>
-      ) : null}
     </View>
   );
 }
@@ -90,7 +77,7 @@ export function StampOverlay({ stamp, overlay: o, width, placeholder }: Props) {
 const styles = StyleSheet.create({
   box: { position: 'absolute', backgroundColor: 'rgba(0,0,0,0.58)' },
   row: { flexDirection: 'row', alignItems: 'center' },
-  bar: { backgroundColor: '#FFC107', borderRadius: 2 },
+  bar: { backgroundColor: T.color.accent, borderRadius: 2 },
   text: {
     color: '#FFFFFF',
     textShadowColor: 'rgba(0,0,0,0.9)',
@@ -98,6 +85,4 @@ const styles = StyleSheet.create({
     textShadowRadius: 2,
   },
   bold: { fontWeight: '700' },
-  dim: { color: '#E0E0E0' },
-  pending: { color: '#FFC107', fontStyle: 'italic' },
 });

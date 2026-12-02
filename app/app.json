@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kamera Stempel Lokasi",
     "slug": "kamera-stempel-lokasi",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -30,12 +30,6 @@
           "cameraPermission": "Kamera dipakai untuk memotret foto berstempel lokasi.",
           "microphonePermission": false,
           "recordAudioAndroid": false
-        }
-      ],
-      [
-        "expo-location",
-        {
-          "locationWhenInUsePermission": "Lokasi dipakai untuk menuliskan alamat, nama tempat, dan koordinat pada foto."
         }
       ],
       [

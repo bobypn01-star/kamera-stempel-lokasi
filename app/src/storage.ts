@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { AppSettings, LocationTemplate, Recipient, Stats } from './types';
+import type { AppSettings, LocationTemplate, Recipient, SavedPhoto, Stats } from './types';
 
 const K = {
   settings: 'ksl.settings.v1',
@@ -7,6 +7,7 @@ const K = {
   recipients: 'ksl.recipients.v1',
   deviceId: 'ksl.deviceId.v1',
   stats: 'ksl.stats.v1',
+  savedPhotos: 'ksl.savedPhotos.v1',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -16,19 +17,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showTime: true,
     showPlace: true,
     showAddress: true,
-    showCoords: false,
     position: 'bottom',
     size: 'M',
   },
-  locationMode: 'auto',
   activeTemplateId: null,
-  autoMatchRadiusM: 150,
   serverUrl: '',
   apiKey: '',
   defaultRecipientId: null,
   autoSend: true,
   sendAsDocument: false,
   autoCaption: true,
+  autoDelete24h: true,
 };
 
 export const EMPTY_STATS: Stats = {
@@ -53,12 +52,19 @@ async function readJson<T>(key: string, fallback: T): Promise<T> {
 const writeJson = (key: string, value: unknown) => AsyncStorage.setItem(key, JSON.stringify(value));
 
 export async function loadSettings(): Promise<AppSettings> {
-  const s = await readJson<Partial<AppSettings>>(K.settings, {});
-  return { ...DEFAULT_SETTINGS, ...s, overlay: { ...DEFAULT_SETTINGS.overlay, ...(s.overlay ?? {}) } };
+  const s = await readJson<Partial<AppSettings> & Record<string, unknown>>(K.settings, {});
+  const overlay = { ...DEFAULT_SETTINGS.overlay, ...((s.overlay as object) ?? {}) };
+  // Bersihkan kunci lama dari versi GPS (showCoords, locationMode, autoMatchRadiusM).
+  delete (overlay as Record<string, unknown>).showCoords;
+  const { locationMode: _a, autoMatchRadiusM: _b, ...rest } = s;
+  return { ...DEFAULT_SETTINGS, ...rest, overlay } as AppSettings;
 }
 export const saveSettings = (s: AppSettings) => writeJson(K.settings, s);
 
-export const loadTemplates = () => readJson<LocationTemplate[]>(K.templates, []);
+export async function loadTemplates(): Promise<LocationTemplate[]> {
+  const list = await readJson<(LocationTemplate & { lat?: number; lng?: number })[]>(K.templates, []);
+  return list.map(({ id, name, address, lastUsedAt }) => ({ id, name, address, lastUsedAt }));
+}
 export const saveTemplates = (t: LocationTemplate[]) => writeJson(K.templates, t);
 
 export const loadRecipients = () => readJson<Recipient[]>(K.recipients, []);
@@ -66,6 +72,9 @@ export const saveRecipients = (r: Recipient[]) => writeJson(K.recipients, r);
 
 export const loadStats = () => readJson<Stats>(K.stats, EMPTY_STATS);
 export const saveStats = (s: Stats) => writeJson(K.stats, s);
+
+export const loadSavedPhotos = () => readJson<SavedPhoto[]>(K.savedPhotos, []);
+export const saveSavedPhotos = (p: SavedPhoto[]) => writeJson(K.savedPhotos, p);
 
 export function newId(len = 12): string {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';

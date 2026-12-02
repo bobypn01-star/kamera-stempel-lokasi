@@ -1,62 +1,84 @@
 import { useCameraPermissions } from 'expo-camera';
-import * as Location from 'expo-location';
 import * as MediaLibrary from 'expo-media-library';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Btn, C, Card, Screen } from '../components/ui';
+import { Btn, Card, Icon, Screen, type IconName } from '../components/ui';
+import { T } from '../theme';
 
 interface Props {
-  onDone: (next: 'camera' | 'whatsapp') => void;
+  onDone: (next: 'locations' | 'whatsapp') => void;
 }
 
 export function OnboardingScreen({ onDone }: Props) {
   const [cam, requestCam] = useCameraPermissions();
-  const [loc, setLoc] = useState<boolean | null>(null);
   const [gal, setGal] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const askAll = async () => {
-    const c = cam?.granted ? cam : await requestCam();
-    const l = await Location.requestForegroundPermissionsAsync();
-    setLoc(l.granted);
-    const g = await MediaLibrary.requestPermissionsAsync(true, ['photo']).catch(() => ({ granted: false }));
-    setGal(g.granted);
-    return c.granted;
+    setAsking(true);
+    try {
+      if (!cam?.granted) await requestCam();
+      const g = await MediaLibrary.requestPermissionsAsync(true, ['photo']).catch(() => ({ granted: false }));
+      setGal(g.granted);
+    } finally {
+      setAsking(false);
+    }
   };
 
-  const mark = (v: boolean | null | undefined) => (v == null ? '•' : v ? '✓' : '✕');
-  const allAsked = loc != null && gal != null;
+  const asked = gal != null;
 
   return (
-    <Screen title="Kamera Stempel Lokasi">
-      <Text style={styles.lead}>Foto, stempel lokasi, kirim. Semua dalam satu ketukan.</Text>
+    <Screen
+      title="Kamera Stempel Lokasi"
+      footer={
+        asked ? (
+          <>
+            <Btn label="Tautkan WhatsApp" icon="chatbubbles-outline" onPress={() => onDone('whatsapp')} />
+            <Btn label="Nanti saja" kind="secondary" onPress={() => onDone('locations')} />
+          </>
+        ) : (
+          <Btn label="Berikan izin" icon="shield-checkmark-outline" onPress={askAll} loading={asking} />
+        )
+      }
+    >
+      <Text style={styles.lead}>Pilih lokasi, potret, terkirim. Semua dalam satu ketukan.</Text>
 
-      <Card title="Izin yang dibutuhkan">
-        <Perm mark={mark(cam?.granted ?? null)} title="Kamera" desc="Untuk memotret." />
-        <Perm mark={mark(loc)} title="Lokasi" desc="Untuk alamat & koordinat di stempel. Hanya dikirim ke layanan geocoding perangkat." />
-        <Perm mark={mark(gal)} title="Galeri" desc="Menyimpan setiap foto sebelum dikirim." />
-        {!allAsked && <Btn label="Berikan izin" onPress={askAll} />}
-        {allAsked && !cam?.granted && (
-          <Text style={styles.warn}>Izin kamera wajib. Aktifkan di Pengaturan ponsel jika tadi ditolak.</Text>
-        )}
+      <Card title="Cara kerja">
+        <Step icon="location-outline" n={1} text="Pilih lokasi kunjungan dari daftar (diisi manual, tanpa GPS — hemat baterai)." />
+        <Step icon="camera-outline" n={2} text="Potret. Tanggal, jam, nama tempat, dan alamat langsung tercetak di foto." />
+        <Step icon="send-outline" n={3} text="Foto tersimpan di galeri dan terkirim otomatis ke WhatsApp tujuan." />
+        <Step icon="time-outline" n={4} text="Foto di galeri terhapus otomatis setelah 24 jam (bisa dimatikan)." />
       </Card>
 
-      {allAsked && (
-        <Card title="Langkah berikutnya">
-          <Text style={styles.desc}>
-            Tautkan WhatsApp agar foto bisa terkirim otomatis. Anda juga bisa melewatinya dan memakai tombol Bagikan.
-          </Text>
-          <Btn label="Tautkan WhatsApp" onPress={() => onDone('whatsapp')} />
-          <Btn label="Lewati, langsung ke kamera" kind="secondary" onPress={() => onDone('camera')} />
-        </Card>
-      )}
+      <Card title="Izin yang dibutuhkan">
+        <Perm granted={cam?.granted ?? null} title="Kamera" desc="Untuk memotret." />
+        <Perm granted={gal} title="Galeri" desc="Menyimpan setiap foto sebelum dikirim." />
+        {asked && !cam?.granted && (
+          <Text style={styles.warn}>Izin kamera wajib. Aktifkan di Pengaturan HP → Aplikasi → Kamera Stempel Lokasi → Izin.</Text>
+        )}
+      </Card>
     </Screen>
   );
 }
 
-function Perm({ mark, title, desc }: { mark: string; title: string; desc: string }) {
+function Step({ icon, n, text }: { icon: IconName; n: number; text: string }) {
   return (
-    <View style={styles.perm}>
-      <Text style={[styles.mark, mark === '✓' && { color: C.primary }, mark === '✕' && { color: C.danger }]}>{mark}</Text>
+    <View style={styles.step} accessible accessibilityLabel={`Langkah ${n}. ${text}`}>
+      <View style={styles.stepIcon}>
+        <Icon name={icon} size={T.icon.sm} color={T.color.primary} />
+      </View>
+      <Text style={styles.desc}>{text}</Text>
+    </View>
+  );
+}
+
+function Perm({ granted, title, desc }: { granted: boolean | null; title: string; desc: string }) {
+  const icon: IconName = granted == null ? 'ellipse-outline' : granted ? 'checkmark-circle' : 'close-circle';
+  const color = granted == null ? T.color.muted : granted ? T.color.successFg : T.color.destructive;
+  const state = granted == null ? 'belum diminta' : granted ? 'diizinkan' : 'ditolak';
+  return (
+    <View style={styles.step} accessible accessibilityLabel={`${title}: ${state}. ${desc}`}>
+      <Icon name={icon} color={color} />
       <View style={{ flex: 1 }}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.desc}>{desc}</Text>
@@ -66,10 +88,10 @@ function Perm({ mark, title, desc }: { mark: string; title: string; desc: string
 }
 
 const styles = StyleSheet.create({
-  lead: { fontSize: 17, color: C.text, lineHeight: 24 },
-  perm: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  mark: { fontSize: 20, width: 24, fontWeight: '800', color: C.sub },
-  title: { fontSize: 16, fontWeight: '700', color: C.text },
-  desc: { fontSize: 14, color: C.sub, lineHeight: 20 },
-  warn: { color: C.danger, fontSize: 14 },
+  lead: { fontSize: T.font.h2, color: T.color.foreground, lineHeight: 26, fontWeight: '600' },
+  step: { flexDirection: 'row', gap: T.space.md, alignItems: 'flex-start' },
+  stepIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
+  desc: { flex: 1, fontSize: T.font.label, color: T.color.muted, lineHeight: 21 },
+  warn: { color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
 });

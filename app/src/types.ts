@@ -6,24 +6,16 @@ export interface OverlaySettings {
   showTime: boolean;
   showPlace: boolean;
   showAddress: boolean;
-  showCoords: boolean;
   position: OverlayPosition;
   size: OverlaySize;
 }
 
-/**
- * auto     : pakai template terdekat (jika template punya koordinat & dalam radius), selain itu alamat dari GPS
- * template : selalu pakai template yang dipilih (manual)
- * gps      : selalu alamat dari GPS (reverse geocoding)
- */
-export type LocationMode = 'auto' | 'template' | 'gps';
-
+/** Lokasi yang diisi manual oleh pengguna (tanpa GPS). */
 export interface LocationTemplate {
   id: string;
   name: string; // mis. "SD Layungsari"
   address: string; // mis. "Kp. Layungsari, Desa Tanggeung"
-  lat?: number;
-  lng?: number;
+  lastUsedAt?: number;
 }
 
 export interface Recipient {
@@ -36,15 +28,15 @@ export interface Recipient {
 export interface AppSettings {
   onboarded: boolean;
   overlay: OverlaySettings;
-  locationMode: LocationMode;
   activeTemplateId: string | null;
-  autoMatchRadiusM: number;
   serverUrl: string;
   apiKey: string;
   defaultRecipientId: string | null;
   autoSend: boolean;
   sendAsDocument: boolean;
   autoCaption: boolean;
+  /** Hapus foto dari galeri otomatis 24 jam setelah disimpan. */
+  autoDelete24h: boolean;
 }
 
 export interface Stats {
@@ -62,7 +54,12 @@ export interface StampData {
   date: Date;
   placeName: string | null;
   address: string | null;
-  lat: number | null;
-  lng: number | null;
-  source: 'template' | 'gps' | 'none';
+}
+
+/** Foto yang disimpan aplikasi ke galeri (untuk hapus otomatis 24 jam). */
+export interface SavedPhoto {
+  assetId: string; // content:// URI di Android
+  savedAt: number;
+  cacheUri?: string; // salinan sementara di cache aplikasi
+  failed?: boolean; // sistem menolak dihapus tanpa izin
 }

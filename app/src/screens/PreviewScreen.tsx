@@ -19,8 +19,9 @@ import { captureRef } from 'react-native-view-shot';
 import { api, ApiError, type Thumb } from '../api';
 import { useApp } from '../AppContext';
 import { StampOverlay } from '../components/StampOverlay';
-import { Btn, C } from '../components/ui';
+import { Btn, Icon, IconButton } from '../components/ui';
 import { buildCaption, photoFileName } from '../format';
+import { ripple, T } from '../theme';
 import type { Recipient, StampData } from '../types';
 import type { CapturedPhoto } from './CameraScreen';
 
@@ -36,14 +37,15 @@ export interface PhotoItem {
 interface Props {
   item: PhotoItem;
   onChange: (item: PhotoItem) => void;
-  onRetake: () => void;
+  /** Kembali ke kamera untuk foto berikutnya / mengulang. */
+  onNext: () => void;
   onOpenWhatsApp: () => void;
 }
 
-type SendState = { state: 'idle' | 'sending' | 'sent' | 'failed'; error?: string; to?: string };
+type SendState = { state: 'idle' | 'sending' | 'sent' | 'failed'; error?: string; to?: string; retrying?: boolean };
 
-export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Props) {
-  const { settings, recipients, defaultRecipient, apiConfig, recordPhoto, recordSend } = useApp();
+export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props) {
+  const { settings, recipients, defaultRecipient, apiConfig, recordPhoto, recordSend, recordSaved } = useApp();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewRef = useRef<ComponentRef<typeof View>>(null);
@@ -54,26 +56,30 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
   const [pickerOpen, setPickerOpen] = useState(false);
   const [target, setTarget] = useState<Recipient | null>(defaultRecipient);
   const composing = useRef(false);
-  const thumbRef = useRef<Thumb | null>(item.thumb ?? null);
   const autoSent = useRef(!!item.finalUri); // jangan auto-kirim ulang saat membuka foto lama
+  const thumbRef = useRef<Thumb | null>(item.thumb ?? null);
 
   const h = width * (item.photo.height / item.photo.width);
   const waReady = !!(settings.serverUrl && settings.apiKey);
 
-  const saveToGallery = useCallback(async (uri: string) => {
-    try {
-      const perm = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
-      if (!perm.granted) throw new Error('Izin galeri ditolak');
-      await MediaLibrary.Asset.create(uri);
-      setSaveState('saved');
-      setSaveError(null);
-      return true;
-    } catch (e) {
-      setSaveState('failed');
-      setSaveError((e as Error).message);
-      return false;
-    }
-  }, []);
+  const saveToGallery = useCallback(
+    async (uri: string) => {
+      try {
+        const perm = await MediaLibrary.requestPermissionsAsync(true, ['photo']);
+        if (!perm.granted) throw new Error('Izin galeri ditolak');
+        const asset = await MediaLibrary.Asset.create(uri);
+        recordSaved(asset.id, uri); // dicatat untuk hapus otomatis 24 jam
+        setSaveState('saved');
+        setSaveError(null);
+        return true;
+      } catch (e) {
+        setSaveState('failed');
+        setSaveError((e as Error).message);
+        return false;
+      }
+    },
+    [recordSaved],
+  );
 
   const doSend = useCallback(
     async (uri: string, to: Recipient) => {
@@ -96,7 +102,7 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
           return true;
         } catch (e) {
           if (attempt < 2 && e instanceof ApiError && e.kind === 'network') {
-            setSend({ state: 'sending', to: `${to.name} (mencoba lagi)` });
+            setSend({ state: 'sending', to: to.name, retrying: true });
             await new Promise((r) => setTimeout(r, 5000));
             continue;
           }
@@ -113,25 +119,13 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
   const compose = useCallback(async () => {
     if (composing.current || finalUri) return;
     composing.current = true;
-    // Beri waktu satu-dua frame agar gambar & teks benar-benar tergambar.
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
       const uri = await captureRef(viewRef, { format: 'jpg', quality: 0.92, result: 'tmpfile' });
       try {
-        // Thumbnail kecil untuk pratinjau di chat WhatsApp.
-        const tw = 64;
-        const b64 = await captureRef(viewRef, {
-          format: 'jpg',
-          quality: 0.5,
-          width: tw,
-          height: Math.round((tw * h) / width),
-          result: 'base64',
-        });
-        thumbRef.current = {
-          b64,
-          width: Math.round(width * PixelRatio.get()),
-          height: Math.round(h * PixelRatio.get()),
-        };
+        const tw = 64; // thumbnail kecil untuk pratinjau chat WhatsApp
+        const b64 = await captureRef(viewRef, { format: 'jpg', quality: 0.5, width: tw, height: Math.round((tw * h) / width), result: 'base64' });
+        thumbRef.current = { b64, width: Math.round(width * PixelRatio.get()), height: Math.round(h * PixelRatio.get()) };
       } catch {
         thumbRef.current = null; // server akan membuat thumbnail sendiri
       }
@@ -151,18 +145,16 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
       setSaveState('failed');
       setSaveError(`Gagal menyusun foto: ${(e as Error).message}`);
     }
-  }, [finalUri, item, saveToGallery, recordPhoto, settings.autoSend, defaultRecipient, waReady, doSend, onChange]);
+  }, [finalUri, item, h, width, saveToGallery, recordPhoto, settings.autoSend, defaultRecipient, waReady, doSend, onChange]);
 
   useEffect(() => {
     if (item.finalUri) return;
-    // Cadangan jika onLoad gambar tidak terpanggil.
-    const t = setTimeout(compose, 2500);
+    const t = setTimeout(compose, 2500); // cadangan jika onLoad gambar tidak terpanggil
     return () => clearTimeout(t);
   }, [compose, item.finalUri]);
 
   const share = async () => {
-    if (!finalUri) return;
-    if (!(await Sharing.isAvailableAsync())) return;
+    if (!finalUri || !(await Sharing.isAvailableAsync())) return;
     await Sharing.shareAsync(finalUri, { mimeType: 'image/jpeg', dialogTitle: 'Kirim foto ke…', UTI: 'public.jpeg' });
   };
 
@@ -171,120 +163,126 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
     if (!waReady) return onOpenWhatsApp();
     if (!to) return setPickerOpen(true);
     doSend(finalUri, to).then(
-      (ok) =>
-        ok && onChange({ ...item, finalUri, saved: saveState === 'saved', sentTo: to.name, thumb: thumbRef.current }),
+      (ok) => ok && onChange({ ...item, finalUri, saved: saveState === 'saved', sentTo: to.name, thumb: thumbRef.current }),
     );
   };
 
+  const composingNow = !finalUri && saveState === 'pending';
+  const primary =
+    send.state === 'failed'
+      ? { label: 'Coba kirim lagi', icon: 'refresh' as const, onPress: () => sendNow(target) }
+      : send.state === 'sent' || !waReady || !target
+        ? { label: 'Foto berikutnya', icon: 'camera-outline' as const, onPress: onNext }
+        : { label: `Kirim ke ${target.name}`, icon: 'send' as const, onPress: () => sendNow(target) };
+
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}>
-        {/* Area yang "difoto ulang" menjadi file akhir: foto + stempel */}
-        <View ref={viewRef} collapsable={false} style={{ width, height: h, backgroundColor: '#000' }}>
+      <ScrollView contentContainerStyle={{ paddingTop: insets.top, paddingBottom: T.space.md }}>
+        {/* Area yang "difoto ulang" menjadi file akhir: foto + stempel. */}
+        <View ref={viewRef} collapsable={false} style={{ width, height: h, backgroundColor: T.color.cameraBg }}>
           {finalUri ? (
             <Image source={{ uri: finalUri }} style={{ width, height: h }} accessibilityLabel="Foto berstempel" />
           ) : (
             <>
-              <Image
-                source={{ uri: item.photo.uri }}
-                style={{ width, height: h }}
-                onLoad={compose}
-                fadeDuration={0}
-                accessibilityIgnoresInvertColors
-              />
+              <Image source={{ uri: item.photo.uri }} style={{ width, height: h }} onLoad={compose} fadeDuration={0} accessibilityIgnoresInvertColors />
               <StampOverlay stamp={item.stamp} overlay={settings.overlay} width={width} />
             </>
           )}
         </View>
 
         <View style={styles.panel}>
-          <StatusLine
-            busy={!finalUri && saveState === 'pending'}
+          <Status
+            busy={composingNow}
             ok={saveState === 'saved'}
-            text={
-              !finalUri && saveState === 'pending'
-                ? 'Menyusun foto…'
-                : saveState === 'saved'
-                  ? 'Tersimpan di galeri'
-                  : `Belum tersimpan: ${saveError ?? ''}`
-            }
+            text={composingNow ? 'Menyusun foto…' : saveState === 'saved' ? 'Tersimpan di galeri' : `Belum tersimpan: ${saveError ?? ''}`}
+            sub={saveState === 'saved' && settings.autoDelete24h ? 'Terhapus otomatis dari galeri setelah 24 jam' : undefined}
           />
           {send.state !== 'idle' && (
-            <StatusLine
+            <Status
               busy={send.state === 'sending'}
               ok={send.state === 'sent'}
               text={
                 send.state === 'sending'
-                  ? `Mengirim ke ${send.to}…`
+                  ? send.retrying
+                    ? `Sambungan terputus, mencoba lagi ke ${send.to}…`
+                    : `Mengirim ke ${send.to}…`
                   : send.state === 'sent'
                     ? `Terkirim ke ${send.to}`
-                    : `Gagal kirim ke ${send.to}: ${send.error}`
+                    : `Gagal kirim ke ${send.to}`
               }
+              sub={send.state === 'failed' ? send.error : undefined}
             />
           )}
           {!waReady && (
-            <Text style={styles.hint}>WhatsApp belum ditautkan. Atur di Pengaturan → WhatsApp.</Text>
+            <Pressable onPress={onOpenWhatsApp} accessibilityRole="button" style={styles.link}>
+              <Text style={styles.linkText}>WhatsApp belum diatur — ketuk untuk mengatur</Text>
+            </Pressable>
           )}
-
-          {send.state === 'failed' && (
-            <View style={styles.row}>
-              <Btn label="Coba lagi" onPress={() => sendNow(target)} style={{ flex: 1 }} />
-              <Btn label="Kirim manual" kind="secondary" onPress={share} style={{ flex: 1 }} />
-            </View>
-          )}
-
           {saveState === 'failed' && finalUri && (
-            <Btn label="Simpan ulang ke galeri" kind="secondary" onPress={() => saveToGallery(finalUri)} />
+            <Btn label="Simpan ulang ke galeri" icon="download-outline" kind="secondary" onPress={() => saveToGallery(finalUri)} />
           )}
 
           <Pressable
             onPress={() => setPickerOpen(true)}
             style={styles.target}
+            android_ripple={ripple()}
             accessibilityRole="button"
-            accessibilityLabel="Ganti tujuan"
+            accessibilityLabel={`Tujuan: ${target?.name ?? 'belum dipilih'}. Ketuk untuk mengganti`}
           >
-            <Text style={styles.targetLabel}>Tujuan</Text>
-            <Text style={styles.targetValue} numberOfLines={1}>
-              {target ? `${target.isGroup ? '👥' : '👤'} ${target.name}` : 'Pilih kontak/grup'} ▾
-            </Text>
+            <Icon name={target?.isGroup ? 'people-outline' : 'person-outline'} color={T.color.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.targetLabel}>Tujuan</Text>
+              <Text style={styles.targetValue} numberOfLines={1}>
+                {target?.name ?? 'Pilih kontak/grup'}
+              </Text>
+            </View>
+            <Icon name="chevron-down" size={T.icon.sm} color={T.color.muted} />
           </Pressable>
-
-          <View style={styles.row}>
-            <Btn label="Ulangi" kind="secondary" onPress={onRetake} style={{ flex: 1 }} />
-            <Btn label="Bagikan" kind="secondary" onPress={share} disabled={!finalUri} style={{ flex: 1 }} />
-          </View>
-          <Btn
-            label={send.state === 'sent' ? 'Kirim lagi' : 'Kirim ke WhatsApp'}
-            onPress={() => sendNow(target)}
-            disabled={!finalUri || send.state === 'sending'}
-            loading={send.state === 'sending'}
-          />
         </View>
       </ScrollView>
 
+      <View style={[styles.footer, { paddingBottom: insets.bottom + T.space.md }]}>
+        <Btn label={primary.label} icon={primary.icon} onPress={primary.onPress} disabled={!finalUri || send.state === 'sending'} />
+        <View style={styles.row}>
+          {send.state === 'failed' || send.state === 'sent' ? (
+            <Btn label={send.state === 'sent' ? 'Kirim lagi' : 'Foto berikutnya'} kind="secondary" onPress={send.state === 'sent' ? () => sendNow(target) : onNext} disabled={!finalUri} style={{ flex: 1 }} />
+          ) : (
+            <Btn label="Ulangi" icon="camera-reverse-outline" kind="secondary" onPress={onNext} style={{ flex: 1 }} />
+          )}
+          <Btn label="Bagikan" icon="share-social-outline" kind="secondary" onPress={share} disabled={!finalUri} style={{ flex: 1 }} />
+        </View>
+      </View>
+
       <Modal visible={pickerOpen} transparent animationType="slide" onRequestClose={() => setPickerOpen(false)}>
         <Pressable style={styles.backdrop} onPress={() => setPickerOpen(false)} accessibilityLabel="Tutup" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
-          <Text style={styles.sheetTitle}>Kirim ke</Text>
-          {recipients.length === 0 && <Text style={styles.hint}>Belum ada tujuan. Tambahkan di menu WhatsApp.</Text>}
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + T.space.md }]}>
+          <View style={styles.sheetHead}>
+            <Text style={styles.sheetTitle}>Kirim ke</Text>
+            <IconButton icon="close" label="Tutup" onPress={() => setPickerOpen(false)} />
+          </View>
+          {recipients.length === 0 && <Text style={styles.sub}>Belum ada tujuan. Tambahkan di menu WhatsApp.</Text>}
           <ScrollView style={{ maxHeight: 360 }}>
-            {recipients.map((r) => (
-              <Pressable
-                key={r.id}
-                style={styles.pickRow}
-                onPress={() => {
-                  setTarget(r);
-                  setPickerOpen(false);
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: target?.id === r.id }}
-              >
-                <Text style={styles.radio}>{target?.id === r.id ? '◉' : '○'}</Text>
-                <Text style={styles.pickLabel}>
-                  {r.isGroup ? '👥' : '👤'} {r.name}
-                </Text>
-              </Pressable>
-            ))}
+            {recipients.map((r) => {
+              const on = target?.id === r.id;
+              return (
+                <Pressable
+                  key={r.id}
+                  style={styles.pickRow}
+                  android_ripple={ripple()}
+                  onPress={() => {
+                    setTarget(r);
+                    setPickerOpen(false);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityLabel={r.name}
+                  accessibilityState={{ checked: on }}
+                >
+                  <Icon name={on ? 'radio-button-on' : 'radio-button-off'} color={T.color.primary} />
+                  <Icon name={r.isGroup ? 'people-outline' : 'person-outline'} size={T.icon.sm} color={T.color.muted} />
+                  <Text style={styles.pickLabel}>{r.name}</Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
           <Btn
             label="Kelola WhatsApp & tujuan"
@@ -300,40 +298,49 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
   );
 }
 
-function StatusLine({ busy, ok, text }: { busy: boolean; ok: boolean; text: string }) {
+function Status({ busy, ok, text, sub }: { busy: boolean; ok: boolean; text: string; sub?: string }) {
   return (
     <View style={styles.status} accessibilityLiveRegion="polite">
       {busy ? (
-        <ActivityIndicator color={C.primary} />
+        <ActivityIndicator color={T.color.primary} style={{ width: T.icon.md }} />
       ) : (
-        <Text style={[styles.statusIcon, { color: ok ? C.primary : C.danger }]}>{ok ? '✓' : '!'}</Text>
+        <Icon name={ok ? 'checkmark-circle' : 'alert-circle'} color={ok ? T.color.successFg : T.color.destructive} />
       )}
-      <Text style={styles.statusText}>{text}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.statusText, !busy && !ok && { color: T.color.destructive }]}>{text}</Text>
+        {sub ? <Text style={styles.sub}>{sub}</Text> : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
-  panel: { padding: 16, gap: 12 },
-  row: { flexDirection: 'row', gap: 12 },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  statusIcon: { fontSize: 18, fontWeight: '800', width: 20, textAlign: 'center' },
-  statusText: { fontSize: 15, color: C.text, flex: 1 },
-  hint: { fontSize: 14, color: C.sub },
+  root: { flex: 1, backgroundColor: T.color.background },
+  panel: { padding: T.space.md, gap: T.space.md },
+  row: { flexDirection: 'row', gap: T.space.sm },
+  status: { flexDirection: 'row', alignItems: 'flex-start', gap: T.space.md },
+  statusText: { fontSize: T.font.body, fontWeight: '600', color: T.color.foreground },
+  sub: { fontSize: T.font.small, color: T.color.muted, marginTop: 2, lineHeight: 19 },
+  link: { minHeight: T.touch, justifyContent: 'center' },
+  linkText: { fontSize: T.font.label, color: T.color.primary, fontWeight: '700', textDecorationLine: 'underline' },
   target: {
-    backgroundColor: C.card,
-    borderRadius: 12,
-    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: T.space.md,
+    backgroundColor: T.color.surface,
+    borderRadius: T.radius.md,
+    padding: T.space.md,
     borderWidth: 1,
-    borderColor: C.border,
+    borderColor: T.color.border,
+    overflow: 'hidden',
   },
-  targetLabel: { fontSize: 12, color: C.sub, fontWeight: '600' },
-  targetValue: { fontSize: 16, color: C.text, fontWeight: '700', marginTop: 2 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, gap: 12 },
-  sheetTitle: { fontSize: 18, fontWeight: '700', color: C.text },
-  pickRow: { flexDirection: 'row', gap: 12, paddingVertical: 12, alignItems: 'center' },
-  radio: { fontSize: 20, color: C.primary, width: 24 },
-  pickLabel: { fontSize: 16, fontWeight: '600', color: C.text },
+  targetLabel: { fontSize: T.font.small, color: T.color.muted, fontWeight: '600' },
+  targetValue: { fontSize: T.font.body, color: T.color.foreground, fontWeight: '700', marginTop: 2 },
+  footer: { paddingHorizontal: T.space.md, paddingTop: T.space.md, gap: T.space.sm, backgroundColor: T.color.surface, borderTopWidth: 1, borderTopColor: T.color.divider },
+  backdrop: { flex: 1, backgroundColor: T.color.scrim },
+  sheet: { backgroundColor: T.color.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: T.space.md, gap: T.space.sm },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sheetTitle: { fontSize: T.font.h2, fontWeight: '700', color: T.color.foreground },
+  pickRow: { flexDirection: 'row', gap: T.space.md, minHeight: 56, alignItems: 'center' },
+  pickLabel: { flex: 1, fontSize: T.font.body, fontWeight: '600', color: T.color.foreground },
 });

@@ -3,27 +3,31 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/AppContext';
-import { useLiveLocation } from './src/location';
 import { CameraScreen } from './src/screens/CameraScreen';
+import { LocationFormScreen } from './src/screens/LocationFormScreen';
+import { LocationsScreen } from './src/screens/LocationsScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { PreviewScreen, type PhotoItem } from './src/screens/PreviewScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
-import { TemplatesScreen } from './src/screens/TemplatesScreen';
 import { WhatsAppScreen } from './src/screens/WhatsAppScreen';
+import { T } from './src/theme';
+import type { LocationTemplate } from './src/types';
 
-type Route = 'camera' | 'preview' | 'settings' | 'templates' | 'whatsapp';
+/** Alur: Pilih lokasi → Kamera → Pratinjau (kirim otomatis) → Foto berikutnya. */
+type Route = 'locations' | 'locationForm' | 'camera' | 'preview' | 'settings' | 'whatsapp';
 
 function Root() {
-  const { ready, settings, updateSettings } = useApp();
-  const [stack, setStack] = useState<Route[]>(['camera']);
+  const { ready, settings, updateSettings, activeTemplate } = useApp();
+  const [stack, setStack] = useState<Route[]>(['locations']);
   const [item, setItem] = useState<PhotoItem | null>(null);
   const [last, setLast] = useState<PhotoItem | null>(null);
-  // GPS tetap aktif di seluruh aplikasi agar alamat sudah siap saat kembali ke kamera.
-  const live = useLiveLocation(ready && settings.onboarded);
+  const [editing, setEditing] = useState<LocationTemplate | null>(null);
 
   const route = stack[stack.length - 1];
   const push = (r: Route) => setStack((s) => [...s, r]);
   const pop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
+  /** Ganti layar teratas (mis. form lokasi → kamera) tanpa menumpuk riwayat. */
+  const replace = (r: Route) => setStack((s) => [...s.slice(0, -1), r]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -38,8 +42,8 @@ function Root() {
 
   if (!ready) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator />
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: T.color.background }}>
+        <ActivityIndicator color={T.color.primary} size="large" />
       </View>
     );
   }
@@ -49,13 +53,33 @@ function Root() {
       <OnboardingScreen
         onDone={(next) => {
           updateSettings({ onboarded: true });
-          setStack(next === 'whatsapp' ? ['camera', 'whatsapp'] : ['camera']);
+          setStack(next === 'whatsapp' ? ['locations', 'whatsapp'] : ['locations']);
         }}
       />
     );
   }
 
   switch (route) {
+    case 'locationForm':
+      return <LocationFormScreen key={editing?.id ?? 'new'} initial={editing} onDone={pop} onSavedOpenCamera={() => replace('camera')} />;
+    case 'camera':
+      // Kamera hanya terbuka bila lokasi sudah dipilih.
+      if (!activeTemplate) return <LocationsFallback onReady={pop} />;
+      return (
+        <CameraScreen
+          onCaptured={(photo, stamp) => {
+            setItem({ photo, stamp });
+            push('preview');
+          }}
+          onChangeLocation={pop}
+          lastThumbUri={last?.finalUri ?? null}
+          onOpenLast={() => {
+            if (!last) return;
+            setItem(last);
+            push('preview');
+          }}
+        />
+      );
     case 'preview':
       return item ? (
         <PreviewScreen
@@ -65,41 +89,38 @@ function Root() {
             setItem(it);
             setLast(it);
           }}
-          onRetake={pop}
+          onNext={pop}
           onOpenWhatsApp={() => push('whatsapp')}
         />
       ) : null;
     case 'settings':
-      return (
-        <SettingsScreen
-          onBack={pop}
-          onOpenTemplates={() => push('templates')}
-          onOpenWhatsApp={() => push('whatsapp')}
-        />
-      );
-    case 'templates':
-      return <TemplatesScreen onBack={pop} />;
+      return <SettingsScreen onBack={pop} onOpenWhatsApp={() => push('whatsapp')} />;
     case 'whatsapp':
       return <WhatsAppScreen onBack={pop} />;
     default:
       return (
-        <CameraScreen
-          onCaptured={(photo, stamp) => {
-            setItem({ photo, stamp });
-            push('preview');
+        <LocationsScreen
+          onPick={() => push('camera')}
+          onAdd={() => {
+            setEditing(null);
+            push('locationForm');
           }}
-          onOpenSettings={() => push('settings')}
-          onOpenTemplates={() => push('templates')}
-          live={live}
-          lastThumbUri={last?.finalUri ?? null}
-          onOpenLast={() => {
-            if (!last) return;
-            setItem(last);
-            push('preview');
+          onEdit={(t) => {
+            setEditing(t);
+            push('locationForm');
           }}
+          onSettings={() => push('settings')}
+          onWhatsApp={() => push('whatsapp')}
         />
       );
   }
+}
+
+/** Pengaman: lokasi terhapus saat kamera dibuka → kembali ke daftar. */
+function LocationsFallback({ onReady }: { onReady: () => void }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onReady(), []);
+  return null;
 }
 
 export default function App() {

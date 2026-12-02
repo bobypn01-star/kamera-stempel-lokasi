@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, normalizePhone, type Group, type SessionInfo } from '../api';
 import { useApp } from '../AppContext';
-import { Btn, C, Card, Field, Notice, Screen, Segmented } from '../components/ui';
+import { Btn, Card, Field, Icon, IconButton, Notice, Screen, Segmented } from '../components/ui';
+import { ripple, T } from '../theme';
 import { newId } from '../storage';
 
 const LOCAL_URL = 'http://127.0.0.1:3000';
@@ -106,7 +107,7 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <Screen title="WhatsApp" onBack={onBack}>
-      <Notice>
+      <Notice tone="warning">
         Pengiriman otomatis memakai WhatsApp Web tidak resmi. Akun bisa dibatasi/diblokir oleh WhatsApp. Disarankan
         memakai nomor kedua dan tidak mengirim massal.
       </Notice>
@@ -120,7 +121,7 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
           label="Alamat server"
           value={serverUrl}
           onChangeText={setServerUrl}
-          placeholder="http://127.0.0.1:3000"
+          placeholder="Contoh: http://127.0.0.1:3000"
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -140,7 +141,12 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
           loading={testing}
           kind={configured ? 'secondary' : 'primary'}
         />
-        {configured && <Text style={styles.ok}>✓ Server tersimpan</Text>}
+        {configured && (
+          <View style={styles.okRow}>
+            <Icon name="checkmark-circle" size={T.icon.sm} color={T.color.successFg} />
+            <Text style={styles.ok}>Server tersimpan</Text>
+          </View>
+        )}
       </Card>
 
       {configured && (
@@ -188,15 +194,15 @@ export function WhatsAppScreen({ onBack }: { onBack: () => void }) {
                   label="Nomor WhatsApp yang akan ditautkan"
                   value={phone}
                   onChangeText={setPhone}
-                  placeholder="081234567890"
+                  placeholder="Contoh: 081234567890"
                   keyboardType="phone-pad"
                 />
               )}
-              <Btn label="Tautkan WhatsApp" onPress={startLink} loading={starting} />
+              <Btn label="Tautkan WhatsApp" icon="link-outline" onPress={startLink} loading={starting} />
             </>
           )}
           {linking && <Btn label="Batal / ulangi" kind="secondary" onPress={logout} />}
-          {connected && <Btn label="Putuskan WhatsApp" kind="danger" onPress={logout} />}
+          {connected && <Btn label="Putuskan WhatsApp" icon="unlink-outline" kind="danger" onPress={logout} />}
         </Card>
       )}
 
@@ -279,55 +285,73 @@ function RecipientsCard({
       {recipients.map((r) => (
         <View key={r.id} style={styles.item}>
           <Pressable
-            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            style={styles.itemMain}
+            android_ripple={ripple()}
             onPress={() => setDefault(r.id)}
             accessibilityRole="radio"
             accessibilityState={{ checked: defaultId === r.id }}
             accessibilityLabel={`Jadikan ${r.name} tujuan default`}
           >
-            <Text style={styles.radio}>{defaultId === r.id ? '◉' : '○'}</Text>
+            <Icon name={defaultId === r.id ? 'radio-button-on' : 'radio-button-off'} color={T.color.primary} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>
-                {r.isGroup ? '👥' : '👤'} {r.name}
-              </Text>
+              <View style={styles.nameRow}>
+                <Icon name={r.isGroup ? 'people-outline' : 'person-outline'} size={18} color={T.color.muted} />
+                <Text style={styles.name} numberOfLines={1}>
+                  {r.name}
+                </Text>
+              </View>
               <Text style={styles.meta}>
                 {r.isGroup ? 'Grup' : `+${r.to}`}
                 {defaultId === r.id ? ' · default' : ''}
               </Text>
             </View>
           </Pressable>
-          <Pressable
-            onPress={() => {
-              setRecipients(recipients.filter((x) => x.id !== r.id));
-              if (defaultId === r.id) setDefault(null);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={`Hapus ${r.name}`}
-            hitSlop={10}
-          >
-            <Text style={styles.del}>Hapus</Text>
-          </Pressable>
+          <IconButton
+            icon="trash-outline"
+            label={`Hapus tujuan ${r.name}`}
+            color={T.color.destructive}
+            onPress={() =>
+              Alert.alert(`Hapus tujuan "${r.name}"?`, 'Foto tidak akan dikirim lagi ke tujuan ini.', [
+                { text: 'Batal', style: 'cancel' },
+                {
+                  text: 'Hapus tujuan',
+                  style: 'destructive',
+                  onPress: () => {
+                    setRecipients(recipients.filter((x) => x.id !== r.id));
+                    if (defaultId === r.id) setDefault(null);
+                  },
+                },
+              ])
+            }
+          />
         </View>
       ))}
 
       <Text style={styles.sub}>Tambah kontak</Text>
-      <Field label="Nama (opsional)" value={name} onChangeText={setName} placeholder="Pak Budi (atasan)" />
-      <Field label="Nomor WhatsApp" value={number} onChangeText={setNumber} placeholder="081234567890" keyboardType="phone-pad" />
-      <Btn label="Tambah kontak" kind="secondary" onPress={addNumber} loading={adding} />
+      <Field label="Nama (opsional)" value={name} onChangeText={setName} placeholder="Contoh: Pak Budi (atasan)" />
+      <Field label="Nomor WhatsApp" value={number} onChangeText={setNumber} placeholder="Contoh: 081234567890" keyboardType="phone-pad" />
+      <Btn label="Tambah kontak" icon="person-add-outline" kind="secondary" onPress={addNumber} loading={adding} />
 
       <Text style={styles.sub}>Tambah grup</Text>
       {!connected && <Text style={styles.hint}>Tautkan WhatsApp dulu untuk memuat daftar grup.</Text>}
-      <Btn label="Muat daftar grup" kind="secondary" onPress={loadGroups} loading={loadingGroups} disabled={!connected} />
+      <Btn label="Muat daftar grup" icon="people-outline" kind="secondary" onPress={loadGroups} loading={loadingGroups} disabled={!connected} />
       {groups?.map((g) => (
         <Pressable
           key={g.id}
-          style={styles.item}
+          style={[styles.item, styles.itemMain]}
+          android_ripple={ripple()}
           onPress={() => add({ name: g.name, to: g.id, isGroup: true })}
           accessibilityRole="button"
           accessibilityLabel={`Tambah grup ${g.name}`}
         >
-          <Text style={[styles.name, { flex: 1 }]}>👥 {g.name}</Text>
-          <Text style={styles.meta}>{g.size} anggota · + Tambah</Text>
+          <Icon name="people-outline" color={T.color.muted} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name} numberOfLines={1}>
+              {g.name}
+            </Text>
+            <Text style={styles.meta}>{g.size} anggota</Text>
+          </View>
+          <Icon name="add-circle-outline" color={T.color.primary} />
         </Pressable>
       ))}
       {groups?.length === 0 && <Text style={styles.hint}>Tidak ada grup.</Text>}
@@ -336,24 +360,18 @@ function RecipientsCard({
 }
 
 const styles = StyleSheet.create({
-  ok: { color: C.primary, fontWeight: '700' },
-  status: { fontSize: 16, fontWeight: '700', color: C.text },
-  err: { color: C.danger, fontSize: 14 },
-  hint: { fontSize: 14, color: C.sub, lineHeight: 20 },
-  codeBox: { alignItems: 'center', gap: 8, padding: 12, backgroundColor: '#F0FDF4', borderRadius: 12 },
-  code: { fontSize: 34, fontWeight: '800', letterSpacing: 4, color: C.text },
+  okRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.sm },
+  ok: { color: T.color.successFg, fontWeight: '700', fontSize: T.font.label },
+  status: { fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
+  err: { color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
+  hint: { fontSize: T.font.small + 1, color: T.color.muted, lineHeight: 20 },
+  codeBox: { alignItems: 'center', gap: T.space.sm, padding: T.space.md, backgroundColor: T.color.successBg, borderRadius: T.radius.md },
+  code: { fontSize: 34, fontWeight: '800', letterSpacing: 4, color: T.color.foreground },
   qr: { width: 260, height: 260 },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: C.border,
-  },
-  radio: { fontSize: 20, color: C.primary, width: 24 },
-  name: { fontSize: 16, fontWeight: '700', color: C.text },
-  meta: { fontSize: 13, color: C.sub },
-  del: { color: C.danger, fontWeight: '700', fontSize: 14 },
-  sub: { fontSize: 15, fontWeight: '700', color: C.text, marginTop: 8 },
+  item: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: T.color.divider },
+  itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: 56, overflow: 'hidden' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.xs + 2 },
+  name: { flexShrink: 1, fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
+  meta: { fontSize: T.font.small, color: T.color.muted, marginTop: 2 },
+  sub: { fontSize: T.font.label, fontWeight: '700', color: T.color.foreground, marginTop: T.space.sm },
 });
