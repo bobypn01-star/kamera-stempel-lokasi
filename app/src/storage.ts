@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { AppSettings, LocationTemplate, Recipient, SavedPhoto, Stats } from './types';
+import type { AppSettings, HistoryItem, LocationTemplate, Recipient, SavedPhoto, Stats } from './types';
 
 const K = {
   settings: 'ksl.settings.v1',
@@ -8,6 +8,7 @@ const K = {
   deviceId: 'ksl.deviceId.v1',
   stats: 'ksl.stats.v1',
   savedPhotos: 'ksl.savedPhotos.v1',
+  history: 'ksl.history.v1',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -28,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sendAsDocument: false,
   autoCaption: true,
   autoDelete24h: true,
+  autoStartServer: true,
 };
 
 export const EMPTY_STATS: Stats = {
@@ -75,6 +77,9 @@ export const saveStats = (s: Stats) => writeJson(K.stats, s);
 
 export const loadSavedPhotos = () => readJson<SavedPhoto[]>(K.savedPhotos, []);
 export const saveSavedPhotos = (p: SavedPhoto[]) => writeJson(K.savedPhotos, p);
+
+export const loadHistory = () => readJson<HistoryItem[]>(K.history, []);
+export const saveHistory = (h: HistoryItem[]) => writeJson(K.history, h);
 
 export function newId(len = 12): string {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';

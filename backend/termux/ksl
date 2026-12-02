@@ -7,8 +7,19 @@ LOG="$HOME/.ksl.log"
 running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
 healthy() { curl -fs -m 3 http://127.0.0.1:3000/health >/dev/null 2>&1; }
 
+# Izinkan aplikasi Kamera Stempel Lokasi menyalakan/mematikan server lewat RUN_COMMAND.
+allow_app_control() {
+  local props="$HOME/.termux/termux.properties"
+  mkdir -p "$HOME/.termux"
+  if ! grep -qE '^\s*allow-external-apps\s*=\s*true' "$props" 2>/dev/null; then
+    echo "allow-external-apps = true" >> "$props"
+    command -v termux-reload-settings >/dev/null && termux-reload-settings
+  fi
+}
+
 case "$1" in
   start)
+    allow_app_control
     if running && healthy; then [ "$2" = "--quiet" ] || echo "✓ Server sudah berjalan."; exit 0; fi
     running && kill "$(cat "$PIDFILE")" 2>/dev/null  # proses macet: matikan dulu
     rm -f "$PIDFILE"

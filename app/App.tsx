@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider, useApp } from './src/AppContext';
+import { ServiceProvider } from './src/ServiceContext';
 import { CameraScreen } from './src/screens/CameraScreen';
+import { HistoryScreen } from './src/screens/HistoryScreen';
 import { LocationFormScreen } from './src/screens/LocationFormScreen';
 import { LocationsScreen } from './src/screens/LocationsScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
@@ -14,7 +16,7 @@ import { T } from './src/theme';
 import type { LocationTemplate } from './src/types';
 
 /** Alur: Pilih lokasi → Kamera → Pratinjau (kirim otomatis) → Foto berikutnya. */
-type Route = 'locations' | 'locationForm' | 'camera' | 'preview' | 'settings' | 'whatsapp';
+type Route = 'locations' | 'locationForm' | 'camera' | 'preview' | 'settings' | 'whatsapp' | 'history';
 
 function Root() {
   const { ready, settings, updateSettings, activeTemplate } = useApp();
@@ -97,6 +99,8 @@ function Root() {
       return <SettingsScreen onBack={pop} onOpenWhatsApp={() => push('whatsapp')} />;
     case 'whatsapp':
       return <WhatsAppScreen onBack={pop} />;
+    case 'history':
+      return <HistoryScreen onBack={pop} />;
     default:
       return (
         <LocationsScreen
@@ -111,6 +115,7 @@ function Root() {
           }}
           onSettings={() => push('settings')}
           onWhatsApp={() => push('whatsapp')}
+          onHistory={() => push('history')}
         />
       );
   }
@@ -127,8 +132,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AppProvider>
-        <StatusBar style="auto" />
-        <Root />
+        <ServiceProvider>
+          <StatusBar style="auto" />
+          <Root />
+        </ServiceProvider>
       </AppProvider>
     </SafeAreaProvider>
   );

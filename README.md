@@ -20,6 +20,9 @@ kamera-stempel-lokasi/
 | **Lokasi manual (tanpa GPS)** | ✅ | Hemat baterai. Mis. `SD Layungsari` → `Kp. Layungsari, Desa Tanggeung`. Bisa ditambah, diubah, dihapus |
 | Kamera + stempel realtime | ✅ | Jam berdetik tiap detik; stempel pratinjau = hasil foto (3:4) |
 | Status kesiapan WhatsApp | ✅ | Kartu di layar lokasi: siap kirim / server Termux mati / belum ditautkan |
+| **Antrean kirim** | ✅ | Gagal kirim (tanpa sinyal / server mati / WA putus) → masuk antrean, terkirim otomatis saat bisa |
+| **Riwayat 7 hari** | ✅ | Lihat foto di aplikasi (versi kecil 720 px), tanpa tombol unduh; terhapus otomatis setelah 7 hari |
+| **Nyalakan/matikan server dari aplikasi** | ✅ | Lewat Termux RUN_COMMAND; bisa menyala otomatis saat aplikasi dibuka |
 | **Hapus foto galeri otomatis 24 jam** | ✅ | Tanpa dialog (modul Android `ksl-media`); bisa dimatikan |
 | Simpan ke galeri sebelum kirim | ✅ | Tetap tersimpan walau kirim gagal |
 | Auto-kirim WhatsApp | ✅ | Langsung terkirim ke tujuan default setelah memotret (bisa dimatikan) |
@@ -59,6 +62,10 @@ Foto tidak pernah keluar dari HP kecuali ke WhatsApp.
    *Simpan & tes koneksi* → tautkan WhatsApp dengan **Kode (HP ini)**.
 5. Agar server tidak dimatikan Android: Pengaturan HP → Aplikasi → Termux → Baterai → **Tidak dibatasi**.
    Server menyala otomatis setiap Termux dibuka. Cukup buka Termux sekali sebelum bekerja.
+
+**Menyalakan server dari aplikasi** (tanpa membuka Termux): ⚙️ Pengaturan → *Server WhatsApp (Termux)*.
+Pertama kali, Android meminta izin *Jalankan perintah di Termux* → **Izinkan**. Syaratnya `allow-external-apps = true`
+di Termux — diatur otomatis oleh `ksl start` (jalankan `ksl update` sekali setelah memperbarui).
 
 Perintah di Termux:
 

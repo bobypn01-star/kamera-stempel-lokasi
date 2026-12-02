@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Switch, Text, useWindowDimensions, View } from 'react-native';
 import { isAvailable as canAutoDelete } from '../../modules/ksl-media';
 import { useApp } from '../AppContext';
+import { serverActionMessage, useService } from '../ServiceContext';
 import { KEEP_MS } from '../cleanup';
 import { StampOverlay } from '../components/StampOverlay';
-import { Btn, Card, NavRow, Notice, Screen, Segmented, ToggleRow } from '../components/ui';
+import { Btn, Card, Icon, NavRow, Notice, Screen, Segmented, ToggleRow } from '../components/ui';
 import { stampFor, timeLeft } from '../format';
 import { T } from '../theme';
 import type { OverlaySettings } from '../types';
@@ -18,6 +19,16 @@ export function SettingsScreen({ onBack, onOpenWhatsApp }: Props) {
   const { settings, updateSettings, recipients, defaultRecipient, stats, savedPhotos, deleteFailedNow, templates } = useApp();
   const { width } = useWindowDimensions();
   const [deleting, setDeleting] = useState(false);
+  const { server, startServer, stopServer, serverBusy, queuedCount } = useService();
+  const [serverMsg, setServerMsg] = useState<string | null>(null);
+  const isLocal = /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(settings.serverUrl);
+  const online = server === 'online';
+
+  const toggleServer = async (on: boolean) => {
+    setServerMsg(null);
+    const r = on ? await startServer() : await stopServer();
+    setServerMsg(serverActionMessage(r));
+  };
   const o = settings.overlay;
   const setO = (patch: Partial<OverlaySettings>) => updateSettings({ overlay: { ...o, ...patch } });
   const previewW = width - T.space.md * 4;
@@ -36,6 +47,49 @@ export function SettingsScreen({ onBack, onOpenWhatsApp }: Props) {
 
   return (
     <Screen title="Pengaturan" onBack={onBack}>
+      {isLocal && (
+        <Card title="Server WhatsApp (Termux)">
+          <View style={styles.serverRow}>
+            {serverBusy ? (
+              <ActivityIndicator color={T.color.primary} style={{ width: T.icon.md }} />
+            ) : (
+              <Icon name={online ? 'checkmark-circle' : 'power'} color={online ? T.color.successFg : T.color.muted} />
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.serverTitle}>
+                {serverBusy ? 'Memproses…' : online ? 'Server menyala' : server === 'unknown' ? 'Memeriksa…' : 'Server mati'}
+              </Text>
+              <Text style={styles.info}>
+                {online
+                  ? 'Foto bisa dikirim ke WhatsApp.'
+                  : `Foto tetap tersimpan & masuk antrean${queuedCount ? ` (${queuedCount} menunggu)` : ''}.`}
+              </Text>
+            </View>
+            <Switch
+              value={online}
+              disabled={serverBusy || server === 'unknown'}
+              onValueChange={toggleServer}
+              trackColor={{ true: T.color.primary, false: T.color.border }}
+              thumbColor={T.color.surface}
+              accessibilityRole="switch"
+              accessibilityLabel="Server WhatsApp"
+              accessibilityState={{ checked: online, busy: serverBusy }}
+            />
+          </View>
+          {serverMsg && <Notice tone="danger">{serverMsg}</Notice>}
+          <ToggleRow
+            label="Nyalakan otomatis saat aplikasi dibuka"
+            hint="Server Termux dinyalakan sendiri bila sedang mati"
+            value={settings.autoStartServer}
+            onChange={(v) => updateSettings({ autoStartServer: v })}
+          />
+          <Text style={styles.info}>
+            Pertama kali: Android akan meminta izin "Jalankan perintah di Termux" — pilih Izinkan. Jika server tidak mau menyala,
+            buka Termux sekali dan ketik: ksl update
+          </Text>
+        </Card>
+      )}
+
       <Card title="Pengiriman WhatsApp">
         <NavRow
           icon="chatbubbles-outline"
@@ -156,6 +210,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 const styles = StyleSheet.create({
   sample: { backgroundColor: '#5B7083', borderRadius: T.radius.sm, overflow: 'hidden', alignSelf: 'center' },
   info: { fontSize: T.font.small + 1, color: T.color.muted, lineHeight: 20 },
+  serverRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: T.touch },
+  serverTitle: { fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
   stat: { flexDirection: 'row', justifyContent: 'space-between', gap: T.space.md },
   statLabel: { fontSize: T.font.small + 1, color: T.color.muted, flex: 1 },
   statValue: { fontSize: T.font.small + 1, fontWeight: '700', color: T.color.foreground },

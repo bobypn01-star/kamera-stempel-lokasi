@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, AppState, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { api, type SessionInfo } from '../api';
 import { useApp } from '../AppContext';
-import { Btn, EmptyState, Field, Icon, IconButton, Screen, type IconName } from '../components/ui';
+import { Btn, EmptyState, Field, Icon, IconButton, Notice, Screen, type IconName } from '../components/ui';
+import { serverActionMessage, useService, type ServerState } from '../ServiceContext';
+import type { SessionInfo } from '../api';
 import { ripple, T } from '../theme';
 import type { LocationTemplate } from '../types';
 
@@ -13,33 +14,17 @@ interface Props {
   onEdit: (t: LocationTemplate) => void;
   onSettings: () => void;
   onWhatsApp: () => void;
+  onHistory: () => void;
 }
 
-type WaState = { kind: 'loading' } | { kind: 'unset' } | { kind: 'offline' } | { kind: 'session'; info: SessionInfo };
-
 /** Layar utama: pilih lokasi dulu, lalu kamera terbuka. */
-export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp }: Props) {
-  const { templates, setTemplates, settings, updateSettings, selectTemplate, apiConfig, defaultRecipient } = useApp();
+export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp, onHistory }: Props) {
+  const { templates, setTemplates, settings, updateSettings, selectTemplate, defaultRecipient } = useApp();
+  const { server, wa, refreshStatus, startServer, serverBusy, queuedCount } = useService();
   const [query, setQuery] = useState('');
   const [menuFor, setMenuFor] = useState<LocationTemplate | null>(null);
-  const [wa, setWa] = useState<WaState>({ kind: 'loading' });
+  const [serverMsg, setServerMsg] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
-  const configured = !!(settings.serverUrl && settings.apiKey);
-
-  const refreshWa = useCallback(async () => {
-    if (!configured) return setWa({ kind: 'unset' });
-    try {
-      setWa({ kind: 'session', info: await api.session(apiConfig) });
-    } catch {
-      setWa({ kind: 'offline' });
-    }
-  }, [configured, apiConfig]);
-
-  useEffect(() => {
-    refreshWa();
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && refreshWa());
-    return () => sub.remove();
-  }, [refreshWa]);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -72,7 +57,19 @@ export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp 
     <Screen
       title="Pilih Lokasi"
       scroll={false}
-      right={<IconButton icon="settings-outline" label="Pengaturan" onPress={onSettings} />}
+      right={
+        <View style={{ flexDirection: 'row' }}>
+          <View>
+            <IconButton icon="time-outline" label={`Riwayat${queuedCount ? `, ${queuedCount} foto dalam antrean` : ''}`} onPress={onHistory} />
+            {queuedCount > 0 && (
+              <View style={styles.badge} pointerEvents="none">
+                <Text style={styles.badgeText}>{queuedCount > 99 ? '99+' : queuedCount}</Text>
+              </View>
+            )}
+          </View>
+          <IconButton icon="settings-outline" label="Pengaturan" onPress={onSettings} />
+        </View>
+      }
       footer={<Btn label="Tambah lokasi" icon="add" onPress={onAdd} />}
     >
       <FlatList
@@ -82,7 +79,27 @@ export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp 
         contentContainerStyle={{ padding: T.space.md, gap: T.space.sm, flexGrow: 1 }}
         ListHeaderComponent={
           <View style={{ gap: T.space.md, marginBottom: T.space.sm }}>
-            <WaStatus state={wa} recipient={defaultRecipient?.name ?? null} autoSend={settings.autoSend} onPress={onWhatsApp} onRetry={refreshWa} />
+            <WaStatus
+              server={server}
+              wa={wa}
+              recipient={defaultRecipient?.name ?? null}
+              autoSend={settings.autoSend}
+              queued={queuedCount}
+              onPress={onWhatsApp}
+              onRetry={refreshStatus}
+            />
+            {server === 'offline' && (
+              <Btn
+                label="Nyalakan server"
+                icon="power"
+                loading={serverBusy}
+                onPress={async () => {
+                  setServerMsg(null);
+                  setServerMsg(serverActionMessage(await startServer()));
+                }}
+              />
+            )}
+            {serverMsg && <Notice tone="danger">{serverMsg}</Notice>}
             {templates.length > 5 && (
               <Field label="Cari lokasi" value={query} onChangeText={setQuery} placeholder="Nama tempat atau alamat" returnKeyType="search" />
             )}
@@ -165,15 +182,19 @@ function SheetRow({ icon, label, onPress, danger }: { icon: IconName; label: str
 
 /** Kartu kesiapan WhatsApp — terlihat sebelum memotret. */
 function WaStatus({
-  state,
+  server,
+  wa,
   recipient,
   autoSend,
+  queued,
   onPress,
   onRetry,
 }: {
-  state: WaState;
+  server: ServerState;
+  wa: SessionInfo | null;
   recipient: string | null;
   autoSend: boolean;
+  queued: number;
   onPress: () => void;
   onRetry: () => void;
 }) {
@@ -181,19 +202,20 @@ function WaStatus({
   let icon: IconName = 'alert-circle';
   let title = 'Memeriksa WhatsApp…';
   let body = '';
+  const q = queued > 0 ? ` ${queued} foto menunggu di antrean.` : '';
 
-  if (state.kind === 'unset') {
+  if (server === 'unset') {
     title = 'WhatsApp belum diatur';
     body = 'Ketuk untuk mengatur server & menautkan WhatsApp.';
-  } else if (state.kind === 'offline') {
+  } else if (server === 'offline') {
     tone = 'bad';
     icon = 'cloud-offline-outline';
-    title = 'Server Termux tidak aktif';
-    body = 'Buka aplikasi Termux, lalu kembali ke sini.';
-  } else if (state.kind === 'session') {
-    if (state.info.status !== 'connected') {
-      title = state.info.status === 'connecting' ? 'WhatsApp sedang menyambung…' : 'WhatsApp belum ditautkan';
-      body = 'Ketuk untuk menautkan.';
+    title = 'Server Termux mati';
+    body = `Foto tetap bisa diambil & masuk antrean.${q}`;
+  } else if (server === 'online' && wa) {
+    if (wa.status !== 'connected') {
+      title = wa.status === 'connecting' ? 'WhatsApp sedang menyambung…' : 'WhatsApp belum ditautkan';
+      body = `Ketuk untuk menautkan.${q}`;
     } else if (!recipient) {
       title = 'Tujuan pengiriman belum dipilih';
       body = 'Ketuk untuk menambah nomor atau grup tujuan.';
@@ -201,7 +223,7 @@ function WaStatus({
       tone = 'ok';
       icon = 'checkmark-circle';
       title = autoSend ? `Siap kirim otomatis ke ${recipient}` : `Tertaut — kirim manual ke ${recipient}`;
-      body = 'Ketuk untuk mengubah tujuan.';
+      body = queued > 0 ? `Mengirim ${queued} foto dari antrean…` : 'Ketuk untuk mengubah tujuan.';
     }
   }
 
@@ -222,19 +244,32 @@ function WaStatus({
         accessibilityLabel={`${title}. ${body}`}
         accessibilityLiveRegion="polite"
       >
-        <Icon name={icon} color={c.fg} />
+        {server === 'unknown' ? <ActivityIndicator color={c.fg} /> : <Icon name={icon} color={c.fg} />}
         <View style={{ flex: 1 }}>
           <Text style={[styles.waTitle, { color: c.fg }]}>{title}</Text>
           {body ? <Text style={[styles.waBody, { color: c.fg }]}>{body}</Text> : null}
         </View>
       </Pressable>
-      {state.kind !== 'unset' && <IconButton icon="refresh" label="Periksa ulang status WhatsApp" color={c.fg} onPress={onRetry} />}
+      {server !== 'unset' && <IconButton icon="refresh" label="Periksa ulang status WhatsApp" color={c.fg} onPress={onRetry} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   section: { fontSize: T.font.small, color: T.color.muted, fontWeight: '600' },
+  badge: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: T.color.destructive,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: T.color.onDestructive, fontSize: 11, fontWeight: '800' },
   noResult: { fontSize: T.font.body, color: T.color.muted, textAlign: 'center', marginTop: T.space.lg },
   item: {
     flexDirection: 'row',

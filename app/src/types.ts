@@ -37,6 +37,8 @@ export interface AppSettings {
   autoCaption: boolean;
   /** Hapus foto dari galeri otomatis 24 jam setelah disimpan. */
   autoDelete24h: boolean;
+  /** Nyalakan server Termux otomatis saat aplikasi dibuka (bila mati). */
+  autoStartServer: boolean;
 }
 
 export interface Stats {
@@ -62,4 +64,37 @@ export interface SavedPhoto {
   savedAt: number;
   cacheUri?: string; // salinan sementara di cache aplikasi
   failed?: boolean; // sistem menolak dihapus tanpa izin
+}
+
+/**
+ * Status kiriman di riwayat:
+ * local   = tidak dikirim (tanpa tujuan / kirim otomatis mati)
+ * queued  = dalam antrean, dikirim otomatis saat server & sinyal tersedia
+ * sending = sedang dikirim
+ * sent    = terkirim
+ * failed  = gagal permanen (mis. nomor tidak terdaftar) — perlu tindakan
+ */
+export type HistoryStatus = 'local' | 'queued' | 'sending' | 'sent' | 'failed';
+
+/** Satu foto di riwayat (disimpan 7 hari, hanya bisa dilihat di aplikasi). */
+export interface HistoryItem {
+  id: string;
+  createdAt: number;
+  placeName: string | null;
+  address: string | null;
+  caption?: string;
+  fileName: string;
+  asDocument: boolean;
+  recipientName?: string;
+  to?: string; // nomor / JID tujuan
+  status: HistoryStatus;
+  attempts: number;
+  nextTryAt?: number;
+  lastError?: string;
+  sentAt?: number;
+  /** Foto penuh untuk dikirim — dihapus setelah terkirim. */
+  fullPath?: string;
+  /** Salinan kecil untuk dilihat di riwayat (7 hari). */
+  viewPath?: string;
+  thumb?: { b64: string; width: number; height: number } | null;
 }

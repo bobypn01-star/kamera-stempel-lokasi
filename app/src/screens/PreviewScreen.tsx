@@ -16,13 +16,13 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
-import { api, ApiError, type Thumb } from '../api';
 import { useApp } from '../AppContext';
 import { StampOverlay } from '../components/StampOverlay';
 import { Btn, Icon, IconButton } from '../components/ui';
 import { buildCaption, photoFileName } from '../format';
+import { useService } from '../ServiceContext';
 import { ripple, T } from '../theme';
-import type { Recipient, StampData } from '../types';
+import type { HistoryItem, Recipient, StampData } from '../types';
 import type { CapturedPhoto } from './CameraScreen';
 
 export interface PhotoItem {
@@ -30,8 +30,7 @@ export interface PhotoItem {
   stamp: StampData;
   finalUri?: string; // foto yang sudah berstempel
   saved?: boolean;
-  sentTo?: string; // nama tujuan terakhir yang berhasil
-  thumb?: Thumb | null;
+  historyId?: string; // entri di riwayat / antrean kirim
 }
 
 interface Props {
@@ -42,23 +41,23 @@ interface Props {
   onOpenWhatsApp: () => void;
 }
 
-type SendState = { state: 'idle' | 'sending' | 'sent' | 'failed'; error?: string; to?: string; retrying?: boolean };
-
 export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props) {
-  const { settings, recipients, defaultRecipient, apiConfig, recordPhoto, recordSend, recordSaved } = useApp();
+  const { settings, recipients, defaultRecipient, recordPhoto, recordSaved } = useApp();
+  const { history, addPhoto, sendItem } = useService();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewRef = useRef<ComponentRef<typeof View>>(null);
   const [finalUri, setFinalUri] = useState(item.finalUri ?? null);
   const [saveState, setSaveState] = useState<'pending' | 'saved' | 'failed'>(item.saved ? 'saved' : 'pending');
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [send, setSend] = useState<SendState>(item.sentTo ? { state: 'sent', to: item.sentTo } : { state: 'idle' });
+  const [historyId, setHistoryId] = useState<string | undefined>(item.historyId);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [target, setTarget] = useState<Recipient | null>(defaultRecipient);
   const composing = useRef(false);
-  const autoSent = useRef(!!item.finalUri); // jangan auto-kirim ulang saat membuka foto lama
-  const thumbRef = useRef<Thumb | null>(item.thumb ?? null);
 
+  const entry: HistoryItem | undefined = history.find((h) => h.id === historyId);
+  const [target, setTarget] = useState<Recipient | null>(
+    () => recipients.find((r) => r.to === entry?.to) ?? defaultRecipient,
+  );
   const h = width * (item.photo.height / item.photo.width);
   const waReady = !!(settings.serverUrl && settings.apiKey);
 
@@ -81,71 +80,46 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
     [recordSaved],
   );
 
-  const doSend = useCallback(
-    async (uri: string, to: Recipient) => {
-      setSend({ state: 'sending', to: to.name });
-      const payload = {
-        uri,
-        to: to.to,
-        caption: settings.autoCaption ? buildCaption(item.stamp, settings.overlay) : undefined,
-        asDocument: settings.sendAsDocument,
-        fileName: photoFileName(item.stamp.date),
-        thumb: thumbRef.current,
-      };
-      // Coba sampai 2x: bila sambungan ke server putus (mis. server Termux sedang
-      // dinyalakan ulang), tunggu 5 detik lalu kirim ulang otomatis.
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await api.sendPhoto(apiConfig, payload);
-          setSend({ state: 'sent', to: to.name });
-          recordSend(true);
-          return true;
-        } catch (e) {
-          if (attempt < 2 && e instanceof ApiError && e.kind === 'network') {
-            setSend({ state: 'sending', to: to.name, retrying: true });
-            await new Promise((r) => setTimeout(r, 5000));
-            continue;
-          }
-          setSend({ state: 'failed', error: (e as Error).message, to: to.name });
-          recordSend(false);
-          return false;
-        }
-      }
-    },
-    [apiConfig, settings, item.stamp, recordSend],
-  );
-
-  // 1) Susun foto akhir (foto + stempel) → 2) simpan ke galeri → 3) kirim otomatis.
+  // 1) Susun foto akhir (foto + stempel) → 2) simpan ke galeri → 3) masuk riwayat & antrean kirim.
   const compose = useCallback(async () => {
     if (composing.current || finalUri) return;
     composing.current = true;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
       const uri = await captureRef(viewRef, { format: 'jpg', quality: 0.92, result: 'tmpfile' });
+      let thumb: HistoryItem['thumb'] = null;
+      let viewUri: string | null = null;
       try {
         const tw = 64; // thumbnail kecil untuk pratinjau chat WhatsApp
         const b64 = await captureRef(viewRef, { format: 'jpg', quality: 0.5, width: tw, height: Math.round((tw * h) / width), result: 'base64' });
-        thumbRef.current = { b64, width: Math.round(width * PixelRatio.get()), height: Math.round(h * PixelRatio.get()) };
-      } catch {
-        thumbRef.current = null; // server akan membuat thumbnail sendiri
-      }
+        thumb = { b64, width: Math.round(width * PixelRatio.get()), height: Math.round(h * PixelRatio.get()) };
+        // Salinan kecil (720 px, kualitas 60%) untuk riwayat — hemat memori.
+        viewUri = await captureRef(viewRef, { format: 'jpg', quality: 0.6, width: 720, height: Math.round((720 * h) / width), result: 'tmpfile' });
+      } catch {}
       setFinalUri(uri);
       try {
         new File(item.photo.uri).delete(); // hapus foto mentah tanpa stempel dari cache
       } catch {}
       const saved = await saveToGallery(uri);
       recordPhoto(!!item.stamp.address);
-      let sentTo: string | undefined;
-      if (settings.autoSend && defaultRecipient && waReady && !autoSent.current) {
-        autoSent.current = true;
-        if (await doSend(uri, defaultRecipient)) sentTo = defaultRecipient.name;
-      }
-      onChange({ ...item, finalUri: uri, saved, sentTo, thumb: thumbRef.current });
+      const auto = settings.autoSend && waReady && defaultRecipient ? defaultRecipient : null;
+      const id = await addPhoto({
+        finalUri: uri,
+        viewUri,
+        stamp: item.stamp,
+        caption: settings.autoCaption ? buildCaption(item.stamp, settings.overlay) : undefined,
+        fileName: photoFileName(item.stamp.date),
+        asDocument: settings.sendAsDocument,
+        thumb,
+        recipient: auto,
+      });
+      setHistoryId(id);
+      onChange({ ...item, finalUri: uri, saved, historyId: id });
     } catch (e) {
       setSaveState('failed');
       setSaveError(`Gagal menyusun foto: ${(e as Error).message}`);
     }
-  }, [finalUri, item, h, width, saveToGallery, recordPhoto, settings.autoSend, defaultRecipient, waReady, doSend, onChange]);
+  }, [finalUri, item, h, width, saveToGallery, recordPhoto, settings, waReady, defaultRecipient, addPhoto, onChange]);
 
   useEffect(() => {
     if (item.finalUri) return;
@@ -158,22 +132,23 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
     await Sharing.shareAsync(finalUri, { mimeType: 'image/jpeg', dialogTitle: 'Kirim foto ke…', UTI: 'public.jpeg' });
   };
 
-  const sendNow = (to: Recipient | null) => {
-    if (!finalUri) return;
+  const sendTo = (to: Recipient | null) => {
+    if (!historyId) return;
     if (!waReady) return onOpenWhatsApp();
     if (!to) return setPickerOpen(true);
-    doSend(finalUri, to).then(
-      (ok) => ok && onChange({ ...item, finalUri, saved: saveState === 'saved', sentTo: to.name, thumb: thumbRef.current }),
-    );
+    sendItem(historyId, to);
   };
 
   const composingNow = !finalUri && saveState === 'pending';
+  const st = entry?.status;
   const primary =
-    send.state === 'failed'
-      ? { label: 'Coba kirim lagi', icon: 'refresh' as const, onPress: () => sendNow(target) }
-      : send.state === 'sent' || !waReady || !target
-        ? { label: 'Foto berikutnya', icon: 'camera-outline' as const, onPress: onNext }
-        : { label: `Kirim ke ${target.name}`, icon: 'send' as const, onPress: () => sendNow(target) };
+    st === 'failed'
+      ? { label: 'Coba kirim lagi', icon: 'refresh' as const, onPress: () => sendTo(target) }
+      : st === 'queued'
+        ? { label: 'Kirim sekarang', icon: 'send' as const, onPress: () => sendTo(target) }
+        : st === 'local' && waReady && target
+          ? { label: `Kirim ke ${target.name}`, icon: 'send' as const, onPress: () => sendTo(target) }
+          : { label: 'Foto berikutnya', icon: 'camera-outline' as const, onPress: onNext };
 
   return (
     <View style={styles.root}>
@@ -192,27 +167,11 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
 
         <View style={styles.panel}>
           <Status
-            busy={composingNow}
-            ok={saveState === 'saved'}
+            tone={composingNow ? 'busy' : saveState === 'saved' ? 'ok' : 'bad'}
             text={composingNow ? 'Menyusun foto…' : saveState === 'saved' ? 'Tersimpan di galeri' : `Belum tersimpan: ${saveError ?? ''}`}
             sub={saveState === 'saved' && settings.autoDelete24h ? 'Terhapus otomatis dari galeri setelah 24 jam' : undefined}
           />
-          {send.state !== 'idle' && (
-            <Status
-              busy={send.state === 'sending'}
-              ok={send.state === 'sent'}
-              text={
-                send.state === 'sending'
-                  ? send.retrying
-                    ? `Sambungan terputus, mencoba lagi ke ${send.to}…`
-                    : `Mengirim ke ${send.to}…`
-                  : send.state === 'sent'
-                    ? `Terkirim ke ${send.to}`
-                    : `Gagal kirim ke ${send.to}`
-              }
-              sub={send.state === 'failed' ? send.error : undefined}
-            />
-          )}
+          {entry && <SendStatus entry={entry} />}
           {!waReady && (
             <Pressable onPress={onOpenWhatsApp} accessibilityRole="button" style={styles.link}>
               <Text style={styles.linkText}>WhatsApp belum diatur — ketuk untuk mengatur</Text>
@@ -242,10 +201,12 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + T.space.md }]}>
-        <Btn label={primary.label} icon={primary.icon} onPress={primary.onPress} disabled={!finalUri || send.state === 'sending'} />
+        <Btn label={primary.label} icon={primary.icon} onPress={primary.onPress} disabled={!finalUri || st === 'sending'} />
         <View style={styles.row}>
-          {send.state === 'failed' || send.state === 'sent' ? (
-            <Btn label={send.state === 'sent' ? 'Kirim lagi' : 'Foto berikutnya'} kind="secondary" onPress={send.state === 'sent' ? () => sendNow(target) : onNext} disabled={!finalUri} style={{ flex: 1 }} />
+          {st === 'sent' ? (
+            <Btn label="Kirim lagi" kind="secondary" onPress={() => sendTo(target)} style={{ flex: 1 }} />
+          ) : st === 'queued' || st === 'failed' || (st === 'local' && waReady && target) ? (
+            <Btn label="Foto berikutnya" kind="secondary" onPress={onNext} style={{ flex: 1 }} />
           ) : (
             <Btn label="Ulangi" icon="camera-reverse-outline" kind="secondary" onPress={onNext} style={{ flex: 1 }} />
           )}
@@ -272,6 +233,8 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
                   onPress={() => {
                     setTarget(r);
                     setPickerOpen(false);
+                    // Foto yang masih di antrean langsung dialihkan ke tujuan baru.
+                    if (historyId && entry?.status === 'queued') sendItem(historyId, r);
                   }}
                   accessibilityRole="radio"
                   accessibilityLabel={r.name}
@@ -298,16 +261,37 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
   );
 }
 
-function Status({ busy, ok, text, sub }: { busy: boolean; ok: boolean; text: string; sub?: string }) {
+/** Status kiriman dari antrean/riwayat (diperbarui langsung). */
+export function SendStatus({ entry }: { entry: HistoryItem }) {
+  const to = entry.recipientName ?? 'tujuan';
+  switch (entry.status) {
+    case 'sending':
+      return <Status tone="busy" text={`Mengirim ke ${to}…`} />;
+    case 'sent':
+      return <Status tone="ok" text={`Terkirim ke ${to}`} />;
+    case 'queued':
+      return (
+        <Status
+          tone="wait"
+          text={`Dalam antrean — dikirim otomatis ke ${to}`}
+          sub={entry.lastError ? `Menunggu: ${entry.lastError}` : 'Akan terkirim begitu server & sinyal tersedia.'}
+        />
+      );
+    case 'failed':
+      return <Status tone="bad" text={`Gagal kirim ke ${to}`} sub={entry.lastError} />;
+    default:
+      return <Status tone="idle" text="Belum dikirim" />;
+  }
+}
+
+function Status({ tone, text, sub }: { tone: 'busy' | 'ok' | 'bad' | 'wait' | 'idle'; text: string; sub?: string }) {
+  const color = { ok: T.color.successFg, bad: T.color.destructive, wait: T.color.warningFg, idle: T.color.muted, busy: T.color.primary }[tone];
+  const icon = ({ ok: 'checkmark-circle', bad: 'alert-circle', wait: 'time', idle: 'ellipse-outline', busy: 'ellipse-outline' } as const)[tone];
   return (
     <View style={styles.status} accessibilityLiveRegion="polite">
-      {busy ? (
-        <ActivityIndicator color={T.color.primary} style={{ width: T.icon.md }} />
-      ) : (
-        <Icon name={ok ? 'checkmark-circle' : 'alert-circle'} color={ok ? T.color.successFg : T.color.destructive} />
-      )}
+      {tone === 'busy' ? <ActivityIndicator color={T.color.primary} style={{ width: T.icon.md }} /> : <Icon name={icon} color={color} />}
       <View style={{ flex: 1 }}>
-        <Text style={[styles.statusText, !busy && !ok && { color: T.color.destructive }]}>{text}</Text>
+        <Text style={[styles.statusText, (tone === 'bad' || tone === 'wait') && { color }]}>{text}</Text>
         {sub ? <Text style={styles.sub}>{sub}</Text> : null}
       </View>
     </View>
