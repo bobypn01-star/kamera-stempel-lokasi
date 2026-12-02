@@ -4,7 +4,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import androidx.core.content.FileProvider
 import java.io.File
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -26,6 +25,16 @@ class KslMediaModule : Module() {
     } catch (e: PackageManager.NameNotFoundException) {
       false
     }
+
+  /**
+   * content:// URI lewat FileProvider milik expo-sharing (sudah ada di aplikasi).
+   * Dipanggil lewat refleksi agar modul ini tidak perlu dependensi androidx tambahan.
+   */
+  private fun fileProviderUri(file: File): Uri {
+    val cls = Class.forName("androidx.core.content.FileProvider")
+    val m = cls.getMethod("getUriForFile", android.content.Context::class.java, String::class.java, File::class.java)
+    return m.invoke(null, context, context.packageName + ".SharingFileProvider", file) as Uri
+  }
 
   override fun definition() = ModuleDefinition {
     Name("KslMedia")
@@ -58,7 +67,7 @@ class KslMediaModule : Module() {
       val installed = WHATSAPP_PACKAGES.filter { isInstalled(it) }
       if (installed.isEmpty()) return@AsyncFunction mapOf("ok" to false, "error" to "not_installed")
       val path = Uri.parse(fileUri).path ?: return@AsyncFunction mapOf("ok" to false, "error" to "bad_uri")
-      val contentUri = FileProvider.getUriForFile(context, context.packageName + ".SharingFileProvider", File(path))
+      val contentUri = fileProviderUri(File(path))
       val send = Intent(Intent.ACTION_SEND).apply {
         type = "image/jpeg"
         putExtra(Intent.EXTRA_STREAM, contentUri)
