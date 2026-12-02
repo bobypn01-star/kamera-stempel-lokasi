@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  PixelRatio,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,7 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
-import { api } from '../api';
+import { api, ApiError, type Thumb } from '../api';
 import { useApp } from '../AppContext';
 import { StampOverlay } from '../components/StampOverlay';
 import { Btn, C } from '../components/ui';
@@ -29,6 +30,7 @@ export interface PhotoItem {
   finalUri?: string; // foto yang sudah berstempel
   saved?: boolean;
   sentTo?: string; // nama tujuan terakhir yang berhasil
+  thumb?: Thumb | null;
 }
 
 interface Props {
@@ -52,6 +54,7 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
   const [pickerOpen, setPickerOpen] = useState(false);
   const [target, setTarget] = useState<Recipient | null>(defaultRecipient);
   const composing = useRef(false);
+  const thumbRef = useRef<Thumb | null>(item.thumb ?? null);
   const autoSent = useRef(!!item.finalUri); // jangan auto-kirim ulang saat membuka foto lama
 
   const h = width * (item.photo.height / item.photo.width);
@@ -75,21 +78,32 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
   const doSend = useCallback(
     async (uri: string, to: Recipient) => {
       setSend({ state: 'sending', to: to.name });
-      try {
-        await api.sendPhoto(apiConfig, {
-          uri,
-          to: to.to,
-          caption: settings.autoCaption ? buildCaption(item.stamp, settings.overlay) : undefined,
-          asDocument: settings.sendAsDocument,
-          fileName: photoFileName(item.stamp.date),
-        });
-        setSend({ state: 'sent', to: to.name });
-        recordSend(true);
-        return true;
-      } catch (e) {
-        setSend({ state: 'failed', error: (e as Error).message, to: to.name });
-        recordSend(false);
-        return false;
+      const payload = {
+        uri,
+        to: to.to,
+        caption: settings.autoCaption ? buildCaption(item.stamp, settings.overlay) : undefined,
+        asDocument: settings.sendAsDocument,
+        fileName: photoFileName(item.stamp.date),
+        thumb: thumbRef.current,
+      };
+      // Coba sampai 2x: bila sambungan ke server putus (mis. server Termux sedang
+      // dinyalakan ulang), tunggu 5 detik lalu kirim ulang otomatis.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await api.sendPhoto(apiConfig, payload);
+          setSend({ state: 'sent', to: to.name });
+          recordSend(true);
+          return true;
+        } catch (e) {
+          if (attempt < 2 && e instanceof ApiError && e.kind === 'network') {
+            setSend({ state: 'sending', to: `${to.name} (mencoba lagi)` });
+            await new Promise((r) => setTimeout(r, 5000));
+            continue;
+          }
+          setSend({ state: 'failed', error: (e as Error).message, to: to.name });
+          recordSend(false);
+          return false;
+        }
       }
     },
     [apiConfig, settings, item.stamp, recordSend],
@@ -103,6 +117,24 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     try {
       const uri = await captureRef(viewRef, { format: 'jpg', quality: 0.92, result: 'tmpfile' });
+      try {
+        // Thumbnail kecil untuk pratinjau di chat WhatsApp.
+        const tw = 64;
+        const b64 = await captureRef(viewRef, {
+          format: 'jpg',
+          quality: 0.5,
+          width: tw,
+          height: Math.round((tw * h) / width),
+          result: 'base64',
+        });
+        thumbRef.current = {
+          b64,
+          width: Math.round(width * PixelRatio.get()),
+          height: Math.round(h * PixelRatio.get()),
+        };
+      } catch {
+        thumbRef.current = null; // server akan membuat thumbnail sendiri
+      }
       setFinalUri(uri);
       try {
         new File(item.photo.uri).delete(); // hapus foto mentah tanpa stempel dari cache
@@ -114,7 +146,7 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
         autoSent.current = true;
         if (await doSend(uri, defaultRecipient)) sentTo = defaultRecipient.name;
       }
-      onChange({ ...item, finalUri: uri, saved, sentTo });
+      onChange({ ...item, finalUri: uri, saved, sentTo, thumb: thumbRef.current });
     } catch (e) {
       setSaveState('failed');
       setSaveError(`Gagal menyusun foto: ${(e as Error).message}`);
@@ -138,7 +170,10 @@ export function PreviewScreen({ item, onChange, onRetake, onOpenWhatsApp }: Prop
     if (!finalUri) return;
     if (!waReady) return onOpenWhatsApp();
     if (!to) return setPickerOpen(true);
-    doSend(finalUri, to).then((ok) => ok && onChange({ ...item, finalUri, saved: saveState === 'saved', sentTo: to.name }));
+    doSend(finalUri, to).then(
+      (ok) =>
+        ok && onChange({ ...item, finalUri, saved: saveState === 'saved', sentTo: to.name, thumb: thumbRef.current }),
+    );
   };
 
   return (

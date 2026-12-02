@@ -69,6 +69,13 @@ Perintah di Termux:
 | `ksl key` | Tampilkan alamat server & API key |
 | `ksl log` | Lihat catatan server (keluar: Ctrl+C) |
 | `ksl update` | Ambil versi terbaru & nyalakan ulang |
+| `ksl galat` | Tampilkan galat terakhir (termasuk server mati mendadak) |
+| `ksl cek` | Diagnosis: node, kode, API key, server |
+
+Server **menyala ulang otomatis** bila berhenti mendadak. Jika `ksl galat` sering menampilkan
+*"Server berhenti mendadak … kode 137"*, Android yang mematikan Termux:
+- Pengaturan → Aplikasi → Termux → Baterai → **Tidak dibatasi**
+- Android 14+: Opsi pengembang → **Nonaktifkan pembatasan proses turunan** (*Disable child process restrictions*)
 
 ---
 

@@ -248,7 +248,7 @@ export class SessionManager {
   /**
    * Kirim foto. `buffer` hanya ada di memori dan tidak pernah ditulis ke disk.
    */
-  async sendPhoto(deviceId, { to, buffer, mimetype, caption, asDocument, fileName }, minIntervalMs) {
+  async sendPhoto(deviceId, { to, buffer, mimetype, caption, asDocument, fileName, thumb }, minIntervalMs) {
     const s = await this.waitConnected(deviceId);
     const now = Date.now();
     const wait = s.lastSendAt + minIntervalMs - now;
@@ -268,7 +268,7 @@ export class SessionManager {
     }
 
     s.lastSendAt = now;
-    const t = await makeThumbnail(buffer);
+    const t = thumb ?? (await makeThumbnail(buffer));
     const content = asDocument
       ? { document: buffer, mimetype, fileName: fileName || 'foto.jpg', caption: caption || undefined }
       : {

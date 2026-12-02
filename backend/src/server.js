@@ -32,6 +32,14 @@ const manager = new SessionManager({
   logger: pino({ level: process.env.WA_LOG_LEVEL || 'warn' }),
 });
 
+process.on('unhandledRejection', (err) => {
+  logger.error({ error: String(err?.message ?? err), stack: err?.stack }, 'Galat tak tertangani');
+});
+process.on('uncaughtException', (err) => {
+  logger.error({ error: err.message, stack: err.stack }, 'Server crash');
+  process.exit(1);
+});
+
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '32kb' }));
@@ -62,6 +70,17 @@ app.use('/api', (req, res, next) => {
   req.deviceId = deviceId;
   next();
 });
+
+/** Thumbnail kecil yang dibuat aplikasi; menghemat kerja berat di HP (Termux). */
+function parseThumb(body) {
+  const b64 = typeof body.thumb === 'string' ? body.thumb : '';
+  if (!b64 || b64.length > 40_000) return null;
+  const thumb = Buffer.from(b64.replace(/^data:image\/\w+;base64,/, ''), 'base64');
+  const width = Number(body.width);
+  const height = Number(body.height);
+  if (thumb.length < 50 || !(width > 0) || !(height > 0)) return null;
+  return { thumb, width: Math.round(width), height: Math.round(height) };
+}
 
 const route = (fn) => async (req, res) => {
   try {
@@ -113,6 +132,7 @@ app.post(
           caption: req.body.caption?.slice(0, 1024),
           asDocument: req.body.asDocument === 'true',
           fileName: req.body.fileName?.replace(/[^\w.\- ]/g, '').slice(0, 80),
+          thumb: parseThumb(req.body),
         },
         SEND_INTERVAL_MS,
       );

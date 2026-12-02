@@ -1,0 +1,16 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Menjalankan server dan MENYALAKAN ULANG otomatis bila berhenti mendadak
+# (mis. dimatikan Android saat Termux di latar belakang).
+DIR="$HOME/kamera-stempel-lokasi/backend"
+cd "$DIR" || exit 1
+CHILD=
+trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null; exit 0' TERM INT HUP
+while :; do
+  node --env-file=.env src/server.js &
+  CHILD=$!
+  wait "$CHILD"
+  CODE=$?
+  # Ditulis dalam format log agar tampil di `ksl galat`. 137 = dimatikan sistem Android.
+  printf '{"level":50,"time":%s000,"msg":"Server berhenti mendadak, dinyalakan ulang","code":%s}\n' "$(date +%s)" "$CODE"
+  sleep 2
+done

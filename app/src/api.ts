@@ -9,6 +9,12 @@ export interface SessionInfo {
   error?: string;
 }
 
+export interface Thumb {
+  b64: string; // JPEG kecil (base64)
+  width: number; // ukuran foto asli (px)
+  height: number;
+}
+
 export interface Group {
   id: string;
   name: string;
@@ -25,6 +31,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    /** 'network' = sambungan ke server terputus/gagal, 'timeout' = server tidak menjawab */
+    public kind: 'http' | 'network' | 'timeout' = 'http',
   ) {
     super(message);
   }
@@ -50,13 +58,14 @@ async function call<T>(cfg: ApiConfig, path: string, init: RequestInit = {}, tim
     return body as T;
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    if ((err as Error).name === 'AbortError') throw new ApiError('Server tidak merespons (timeout)', 0);
+    if ((err as Error).name === 'AbortError') throw new ApiError('Server tidak merespons (timeout)', 0, 'timeout');
     const local = /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(cfg.serverUrl);
     throw new ApiError(
       local
-        ? 'Server di Termux tidak aktif. Buka Termux lalu ketik: ksl start'
+        ? 'Koneksi ke server Termux terputus. Pastikan Termux menyala (ketik: ksl status).'
         : 'Tidak dapat terhubung ke server. Periksa internet & alamat server.',
       0,
+      'network',
     );
   } finally {
     clearTimeout(timer);
@@ -85,10 +94,23 @@ export const api = {
     call<{ exists: boolean; jid?: string }>(cfg, `/api/check-number?phone=${encodeURIComponent(phone)}`),
   sendPhoto: (
     cfg: ApiConfig,
-    p: { uri: string; to: string; caption?: string; asDocument: boolean; fileName: string },
+    p: {
+      uri: string;
+      to: string;
+      caption?: string;
+      asDocument: boolean;
+      fileName: string;
+      thumb?: Thumb | null;
+    },
   ) => {
     const fd = new FormData();
     fd.append('to', p.to);
+    if (p.thumb) {
+      // Thumbnail kecil dibuat di aplikasi agar server (Termux) tidak bekerja berat.
+      fd.append('thumb', p.thumb.b64);
+      fd.append('width', String(p.thumb.width));
+      fd.append('height', String(p.thumb.height));
+    }
     if (p.caption) fd.append('caption', p.caption);
     fd.append('asDocument', String(p.asDocument));
     fd.append('fileName', p.fileName);
