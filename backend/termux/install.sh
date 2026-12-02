@@ -34,19 +34,15 @@ cd "$DIR/backend"
 npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 echo "== 4/4 Konfigurasi =="
-if [ ! -f .env ]; then
-  KEY=$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")
-  SECRET=$(node -e "console.log(require('crypto').randomBytes(24).toString('hex'))")
-  cat > .env <<EOF
-HOST=127.0.0.1
-PORT=3000
-API_KEY=$KEY
-SESSION_SECRET=$SECRET
-DATA_DIR=$HOME/.ksl-sessions
-SEND_INTERVAL_MS=5000
-EOF
-  chmod 600 .env
-fi
+# Kunci acak dari /dev/urandom (tidak bergantung pada node).
+randhex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+CUR_KEY=$(grep '^API_KEY=' .env 2>/dev/null | cut -d= -f2)
+CUR_SECRET=$(grep '^SESSION_SECRET=' .env 2>/dev/null | cut -d= -f2)
+[ ${#CUR_KEY} -ge 16 ] || CUR_KEY=$(randhex 12)
+[ ${#CUR_SECRET} -ge 16 ] || CUR_SECRET=$(randhex 24)
+printf 'HOST=127.0.0.1\nPORT=3000\nAPI_KEY=%s\nSESSION_SECRET=%s\nDATA_DIR=%s/.ksl-sessions\nSEND_INTERVAL_MS=5000\n' \
+  "$CUR_KEY" "$CUR_SECRET" "$HOME" > .env
+chmod 600 .env
 
 cp "$DIR/backend/termux/ksl" "$PREFIX/bin/ksl"
 chmod +x "$PREFIX/bin/ksl"
@@ -56,9 +52,9 @@ if ! grep -q "ksl-autostart" "$HOME/.bashrc" 2>/dev/null; then
   echo 'ksl start --quiet # ksl-autostart' >> "$HOME/.bashrc"
 fi
 
-ksl start
+ksl restart
 echo
 echo "=================== SELESAI ==================="
 ksl key
 echo "Biarkan Termux tetap berjalan (boleh di latar belakang)."
-echo "Perintah: ksl status | ksl stop | ksl start | ksl log | ksl update"
+echo "Perintah: ksl status | ksl stop | ksl start | ksl log | ksl cek | ksl update"

@@ -9,14 +9,16 @@ healthy() { curl -fs -m 3 http://127.0.0.1:3000/health >/dev/null 2>&1; }
 
 case "$1" in
   start)
-    if running; then [ "$2" = "--quiet" ] || echo "Server sudah berjalan."; exit 0; fi
+    if running && healthy; then [ "$2" = "--quiet" ] || echo "✓ Server sudah berjalan."; exit 0; fi
+    running && kill "$(cat "$PIDFILE")" 2>/dev/null  # proses macet: matikan dulu
+    rm -f "$PIDFILE"
     command -v termux-wake-lock >/dev/null && termux-wake-lock
     cd "$DIR" || exit 1
     nohup node --env-file=.env src/server.js >> "$LOG" 2>&1 &
     echo $! > "$PIDFILE"
     for _ in 1 2 3 4 5 6 7 8 9 10; do healthy && break; sleep 1; done
     if [ "$2" != "--quiet" ]; then
-      if healthy; then echo "✓ Server berjalan di http://127.0.0.1:3000"; else echo "✗ Server gagal menyala. Lihat: ksl log"; fi
+      if healthy; then echo "✓ Server berjalan di http://127.0.0.1:3000"; else echo "✗ Server gagal menyala:"; tail -n 5 "$LOG"; fi
     fi
     ;;
   stop)
@@ -29,6 +31,15 @@ case "$1" in
     if running && healthy; then echo "✓ Server berjalan"; else echo "✗ Server mati. Jalankan: ksl start"; fi
     ;;
   log) tail -n 50 -f "$LOG" ;;
+  cek)
+    echo "node     : $(node -v 2>&1 | head -1)"
+    echo "kode     : $([ -f "$DIR/src/server.js" ] && echo ada || echo TIDAK ADA)"
+    echo "library  : $([ -d "$DIR/node_modules/baileys" ] && echo ada || echo TIDAK ADA)"
+    K=$(grep '^API_KEY=' "$DIR/.env" 2>/dev/null | cut -d= -f2)
+    echo "API key  : ${#K} karakter $([ ${#K} -ge 16 ] && echo '(ok)' || echo '(KOSONG/RUSAK)')"
+    echo "server   : $(healthy && echo 'menyala' || echo 'MATI')"
+    echo "--- log terakhir ---"; tail -n 8 "$LOG" 2>/dev/null
+    ;;
   key)
     echo "Isi di aplikasi (Atur → Akun & tujuan WhatsApp):"
     echo "  Alamat server : http://127.0.0.1:3000"
@@ -39,5 +50,5 @@ case "$1" in
       (cd "$DIR" && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund) && \
       cp "$DIR/termux/ksl" "$PREFIX/bin/ksl" && "$0" restart
     ;;
-  *) echo "Pakai: ksl start | stop | restart | status | log | key | update" ;;
+  *) echo "Pakai: ksl start | stop | restart | status | log | key | cek | update" ;;
 esac
