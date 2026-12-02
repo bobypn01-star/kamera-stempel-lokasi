@@ -1,0 +1,131 @@
+import { timingSafeEqual } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import express from 'express';
+import multer from 'multer';
+import pino from 'pino';
+import { deriveKey } from './encryptedAuthState.js';
+import { SessionManager } from './sessions.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const API_KEY = process.env.API_KEY || '';
+const DATA_DIR = resolve(process.env.DATA_DIR || './data/sessions');
+const SEND_INTERVAL_MS = Number(process.env.SEND_INTERVAL_MS || 5000);
+const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 15);
+
+const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
+
+if (API_KEY.length < 16) {
+  logger.fatal('API_KEY wajib diisi (minimal 16 karakter). Lihat .env.example');
+  process.exit(1);
+}
+
+const key = deriveKey(process.env.SESSION_SECRET);
+await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+
+// Baileys sangat "cerewet"; log-nya dipisah dengan level lebih tinggi.
+const manager = new SessionManager({
+  dataDir: DATA_DIR,
+  key,
+  logger: pino({ level: process.env.WA_LOG_LEVEL || 'warn' }),
+});
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '32kb' }));
+
+// Foto disimpan di MEMORI saja (tidak pernah ditulis ke disk server).
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, /^image\/(jpeg|png)$/.test(file.mimetype)),
+});
+
+app.get('/health', (_req, res) => res.json({ ok: true }));
+
+function safeEqual(a, b) {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
+}
+
+// Autentikasi: API key bersama + ID perangkat acak dari aplikasi.
+app.use('/api', (req, res, next) => {
+  const apiKey = req.get('x-api-key') || '';
+  const deviceId = req.get('x-device-id') || '';
+  if (!safeEqual(apiKey, API_KEY)) return res.status(401).json({ error: 'API key salah' });
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(deviceId)) {
+    return res.status(400).json({ error: 'X-Device-Id tidak valid' });
+  }
+  req.deviceId = deviceId;
+  next();
+});
+
+const route = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(req, res));
+  } catch (err) {
+    const status = err.status || 500;
+    if (status >= 500) logger.error({ err: err.message }, 'Kesalahan server');
+    res.status(status).json({ error: err.message || 'Kesalahan server' });
+  }
+};
+
+app.get('/api/session', route((req) => manager.status(req.deviceId)));
+
+app.post(
+  '/api/session/start',
+  route((req) => manager.start(req.deviceId, { phone: req.body?.phone || undefined })),
+);
+
+app.post(
+  '/api/session/logout',
+  route(async (req) => {
+    await manager.logout(req.deviceId);
+    return { status: 'idle' };
+  }),
+);
+
+app.get('/api/groups', route((req) => manager.groups(req.deviceId)));
+
+app.get('/api/check-number', route((req) => manager.checkNumber(req.deviceId, req.query.phone)));
+
+app.post(
+  '/api/send',
+  upload.single('photo'),
+  route(async (req) => {
+    if (!req.file) {
+      throw Object.assign(new Error('Foto (JPEG/PNG) wajib dilampirkan di field "photo"'), { status: 400 });
+    }
+    const started = Date.now();
+    try {
+      const result = await manager.sendPhoto(
+        req.deviceId,
+        {
+          to: req.body.to,
+          buffer: req.file.buffer,
+          mimetype: req.file.mimetype,
+          caption: req.body.caption?.slice(0, 1024),
+          asDocument: req.body.asDocument === 'true',
+          fileName: req.body.fileName?.replace(/[^\w.\- ]/g, '').slice(0, 80),
+        },
+        SEND_INTERVAL_MS,
+      );
+      logger.info({ ms: Date.now() - started, bytes: req.file.size }, 'Foto terkirim');
+      return { ok: true, ...result };
+    } finally {
+      // Lepaskan referensi foto segera setelah dikirim / gagal.
+      req.file.buffer = null;
+    }
+  }),
+);
+
+app.use((err, _req, res, _next) => {
+  const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : err.status || 500;
+  res.status(status).json({ error: err.message || 'Kesalahan server' });
+});
+
+app.listen(PORT, () => {
+  logger.info(`Server Kamera Stempel Lokasi berjalan di port ${PORT}`);
+  manager.restoreAll().catch((err) => logger.error({ err }, 'Gagal memulihkan sesi'));
+});

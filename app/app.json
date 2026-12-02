@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Kamera Stempel Lokasi",
+    "slug": "kamera-stempel-lokasi",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.kamerastempel.lokasi"
+    },
+    "android": {
+      "package": "com.kamerastempel.lokasi",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B7A43",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Kamera dipakai untuk memotret foto berstempel lokasi.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Lokasi dipakai untuk menuliskan alamat, nama tempat, dan koordinat pada foto."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": false,
+          "savePhotosPermission": "Foto berstempel disimpan ke galeri Anda.",
+          "granularPermissions": ["photo"]
+        }
+      ],
+      "expo-sharing"
+    ]
+  }
+}
