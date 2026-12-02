@@ -42,7 +42,9 @@ process.on('uncaughtException', (err) => {
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '32kb' }));
+const smallJson = express.json({ limit: '32kb' });
+const photoJson = express.json({ limit: `${Math.ceil(MAX_UPLOAD_MB * 1.4)}mb` }); // base64 ≈ 1,37× ukuran asli
+app.use((req, res, next) => (req.path === '/api/send-json' ? next() : smallJson(req, res, next)));
 
 // Foto disimpan di MEMORI saja (tidak pernah ditulis ke disk server).
 const upload = multer({
@@ -114,39 +116,70 @@ app.get('/api/groups', route((req) => manager.groups(req.deviceId)));
 
 app.get('/api/check-number', route((req) => manager.checkNumber(req.deviceId, req.query.phone)));
 
+function traceIncoming(req, _res, next) {
+  logger.info({ bytes: Number(req.get('content-length')) || null }, 'Permintaan kirim masuk');
+  req.on('aborted', () => logger.warn('Unggahan foto terputus di tengah jalan (koneksi dari aplikasi putus)'));
+  next();
+}
+
+async function handleSend(req, { buffer, mimetype, size }) {
+  const started = Date.now();
+  logger.info({ bytes: size, thumb: !!req.body.thumb }, 'Foto diterima, mengirim ke WhatsApp');
+  const result = await manager.sendPhoto(
+    req.deviceId,
+    {
+      to: req.body.to,
+      buffer,
+      mimetype,
+      caption: typeof req.body.caption === 'string' ? req.body.caption.slice(0, 1024) : undefined,
+      asDocument: req.body.asDocument === true || req.body.asDocument === 'true',
+      fileName: typeof req.body.fileName === 'string' ? req.body.fileName.replace(/[^\w.\- ]/g, '').slice(0, 80) : undefined,
+      thumb: parseThumb(req.body),
+    },
+    SEND_INTERVAL_MS,
+  );
+  logger.info({ ms: Date.now() - started, bytes: size }, 'Foto terkirim');
+  return { ok: true, ...result };
+}
+
+// Kirim foto sebagai multipart (file).
 app.post(
   '/api/send',
-  (req, _res, next) => {
-    logger.info({ bytes: Number(req.get('content-length')) || null }, 'Permintaan kirim masuk');
-    req.on('aborted', () => logger.warn('Unggahan foto terputus di tengah jalan (koneksi dari aplikasi putus)'));
-    next();
-  },
+  traceIncoming,
   upload.single('photo'),
   route(async (req) => {
     if (!req.file) {
       throw Object.assign(new Error('Foto (JPEG/PNG) wajib dilampirkan di field "photo"'), { status: 400 });
     }
-    const started = Date.now();
-    logger.info({ bytes: req.file.size, thumb: !!req.body.thumb }, 'Foto diterima, mengirim ke WhatsApp');
     try {
-      const result = await manager.sendPhoto(
-        req.deviceId,
-        {
-          to: req.body.to,
-          buffer: req.file.buffer,
-          mimetype: req.file.mimetype,
-          caption: req.body.caption?.slice(0, 1024),
-          asDocument: req.body.asDocument === 'true',
-          fileName: req.body.fileName?.replace(/[^\w.\- ]/g, '').slice(0, 80),
-          thumb: parseThumb(req.body),
-        },
-        SEND_INTERVAL_MS,
-      );
-      logger.info({ ms: Date.now() - started, bytes: req.file.size }, 'Foto terkirim');
-      return { ok: true, ...result };
+      return await handleSend(req, { buffer: req.file.buffer, mimetype: req.file.mimetype, size: req.file.size });
     } finally {
-      // Lepaskan referensi foto segera setelah dikirim / gagal.
-      req.file.buffer = null;
+      req.file.buffer = null; // lepaskan foto segera setelah dikirim / gagal
+    }
+  }),
+);
+
+// Kirim foto sebagai base64 di dalam JSON — jalur utama aplikasi (tanpa unggah file multipart).
+app.post(
+  '/api/send-json',
+  traceIncoming,
+  photoJson,
+  route(async (req) => {
+    const b64 = typeof req.body?.photo === 'string' ? req.body.photo.replace(/^data:image\/\w+;base64,/, '') : '';
+    let buffer = b64 ? Buffer.from(b64, 'base64') : null;
+    const isJpeg = buffer && buffer[0] === 0xff && buffer[1] === 0xd8;
+    const isPng = buffer && buffer[0] === 0x89 && buffer[1] === 0x50;
+    if (!buffer || buffer.length < 100 || !(isJpeg || isPng)) {
+      throw Object.assign(new Error('Foto (JPEG/PNG base64) wajib diisi di field "photo"'), { status: 400 });
+    }
+    if (buffer.length > MAX_UPLOAD_MB * 1024 * 1024) {
+      throw Object.assign(new Error(`Foto lebih dari ${MAX_UPLOAD_MB} MB`), { status: 413 });
+    }
+    req.body.photo = null;
+    try {
+      return await handleSend(req, { buffer, mimetype: isPng ? 'image/png' : 'image/jpeg', size: buffer.length });
+    } finally {
+      buffer = null;
     }
   }),
 );

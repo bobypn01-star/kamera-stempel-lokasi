@@ -61,3 +61,32 @@ test('pairing dengan nomor tidak valid ditolak', async () => {
   });
   assert.equal(r.status, 400);
 });
+
+test('send-json: foto base64 besar (> 32 KB) diterima, lalu ditolak 409 karena WA belum tertaut', async () => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600 * 1024, 7)]);
+  const r = await fetch(`${BASE}/api/send-json`, {
+    method: 'POST',
+    headers: { ...H, 'content-type': 'application/json' },
+    body: JSON.stringify({ to: '08123456789', photo: jpeg.toString('base64'), caption: 'uji' }),
+  });
+  assert.equal(r.status, 409);
+  assert.match((await r.json()).error, /belum tertaut/);
+});
+
+test('send-json: data bukan foto ditolak 400', async () => {
+  const r = await fetch(`${BASE}/api/send-json`, {
+    method: 'POST',
+    headers: { ...H, 'content-type': 'application/json' },
+    body: JSON.stringify({ to: '08123456789', photo: Buffer.from('bukan foto sama sekali, hanya teks biasa '.repeat(5)).toString('base64') }),
+  });
+  assert.equal(r.status, 400);
+});
+
+test('rute lain tetap menolak JSON besar (batas 32 KB)', async () => {
+  const r = await fetch(`${BASE}/api/session/start`, {
+    method: 'POST',
+    headers: { ...H, 'content-type': 'application/json' },
+    body: JSON.stringify({ phone: 'x'.repeat(40 * 1024) }),
+  });
+  assert.equal(r.status, 413);
+});

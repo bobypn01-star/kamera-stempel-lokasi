@@ -1,4 +1,6 @@
 // Klien untuk backend WhatsApp (folder /backend).
+import { File } from 'expo-file-system';
+
 export type SessionStatus = 'idle' | 'connecting' | 'qr' | 'pairing' | 'connected' | 'logged_out';
 
 export interface SessionInfo {
@@ -60,10 +62,11 @@ async function call<T>(cfg: ApiConfig, path: string, init: RequestInit = {}, tim
     if (err instanceof ApiError) throw err;
     if ((err as Error).name === 'AbortError') throw new ApiError('Server tidak merespons (timeout)', 0, 'timeout');
     const local = /\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(cfg.serverUrl);
+    const detail = (err as Error)?.message ? ` [${(err as Error).message}]` : '';
     throw new ApiError(
-      local
+      (local
         ? 'Koneksi ke server Termux terputus. Pastikan Termux menyala (ketik: ksl status).'
-        : 'Tidak dapat terhubung ke server. Periksa internet & alamat server.',
+        : 'Tidak dapat terhubung ke server. Periksa internet & alamat server.') + detail,
       0,
       'network',
     );
@@ -92,7 +95,7 @@ export const api = {
   groups: (cfg: ApiConfig) => call<Group[]>(cfg, '/api/groups', {}, 30000),
   checkNumber: (cfg: ApiConfig, phone: string) =>
     call<{ exists: boolean; jid?: string }>(cfg, `/api/check-number?phone=${encodeURIComponent(phone)}`),
-  sendPhoto: (
+  sendPhoto: async (
     cfg: ApiConfig,
     p: {
       uri: string;
@@ -103,20 +106,23 @@ export const api = {
       thumb?: Thumb | null;
     },
   ) => {
-    const fd = new FormData();
-    fd.append('to', p.to);
-    if (p.thumb) {
-      // Thumbnail kecil dibuat di aplikasi agar server (Termux) tidak bekerja berat.
-      fd.append('thumb', p.thumb.b64);
-      fd.append('width', String(p.thumb.width));
-      fd.append('height', String(p.thumb.height));
+    // Dibaca sebagai base64 lalu dikirim sebagai JSON — tidak memakai unggahan file
+    // multipart React Native (gagal di beberapa HP dengan "Network request failed").
+    let photo: string;
+    try {
+      photo = await new File(p.uri).base64();
+    } catch (e) {
+      throw new ApiError(`File foto tidak bisa dibaca: ${(e as Error).message}`, 0, 'http');
     }
-    if (p.caption) fd.append('caption', p.caption);
-    fd.append('asDocument', String(p.asDocument));
-    fd.append('fileName', p.fileName);
-    // React Native: objek {uri,name,type} diunggah sebagai file.
-    fd.append('photo', { uri: p.uri, name: p.fileName, type: 'image/jpeg' } as unknown as Blob);
-    return call<{ ok: boolean; messageId: string | null }>(cfg, '/api/send', { method: 'POST', body: fd }, 60000);
+    const body = JSON.stringify({
+      to: p.to,
+      caption: p.caption,
+      asDocument: p.asDocument,
+      fileName: p.fileName,
+      photo,
+      ...(p.thumb ? { thumb: p.thumb.b64, width: p.thumb.width, height: p.thumb.height } : {}),
+    });
+    return call<{ ok: boolean; messageId: string | null }>(cfg, '/api/send-json', { method: 'POST', body }, 90000);
   },
 };
 
