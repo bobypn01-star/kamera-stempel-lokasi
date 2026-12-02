@@ -1,2 +1,4 @@
 node_modules/
 .DS_Store
+# dibuat otomatis oleh app/scripts/make_icons.py
+app/assets/*.png
