@@ -1,3 +1,11 @@
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_500Medium,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  PlusJakartaSans_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, View } from 'react-native';
@@ -129,11 +137,22 @@ function LocationsFallback({ onReady }: { onReady: () => void }) {
 }
 
 export default function App() {
+  // Huruf Plus Jakarta Sans; bila gagal dimuat, aplikasi tetap jalan dengan huruf sistem.
+  const [fontsLoaded, fontError] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+  if (!fontsLoaded && !fontError) {
+    return <View style={{ flex: 1, backgroundColor: T.color.background }} />;
+  }
   return (
     <SafeAreaProvider>
       <AppProvider>
         <ServiceProvider>
-          <StatusBar style="auto" />
+          <StatusBar style="dark" />
           <Root />
         </ServiceProvider>
       </AppProvider>

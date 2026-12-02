@@ -5,6 +5,7 @@ interface KslMediaNative {
   deleteOwned(uris: string[]): Promise<{ deleted: string[]; failed: string[] }>;
   isTermuxInstalled(): boolean;
   termuxRun(args: string[]): Promise<{ ok: boolean; error: string | null }>;
+  shareToWhatsApp(fileUri: string, jid: string | null, caption: string | null): Promise<{ ok: boolean; error: string | null }>;
 }
 
 // Opsional: tidak tersedia di Expo Go / iOS → aplikasi tetap jalan, fitur terkait dilewati.
@@ -45,4 +46,18 @@ export async function hasTermuxPermission(): Promise<boolean> {
 export async function termuxKsl(cmd: 'start' | 'stop' | 'restart'): Promise<{ ok: boolean; error: string | null }> {
   if (!native) return { ok: false, error: 'unavailable' };
   return native.termuxRun([cmd]);
+}
+
+/** Nomor/grup → JID WhatsApp ("0812…" → "62812…@s.whatsapp.net"). */
+export function toJid(to: string): string | null {
+  if (/@(g\.us|s\.whatsapp\.net)$/.test(to)) return to;
+  let d = to.replace(/[^\d]/g, '');
+  if (d.startsWith('0')) d = `62${d.slice(1)}`;
+  return d.length >= 8 ? `${d}@s.whatsapp.net` : null;
+}
+
+/** Kirim manual: buka chat WhatsApp tujuan dengan foto & caption siap dikirim. */
+export async function shareToWhatsApp(fileUri: string, to?: string, caption?: string): Promise<{ ok: boolean; error: string | null }> {
+  if (!native) return { ok: false, error: 'unavailable' };
+  return native.shareToWhatsApp(fileUri, to ? toJid(to) : null, caption ?? null);
 }

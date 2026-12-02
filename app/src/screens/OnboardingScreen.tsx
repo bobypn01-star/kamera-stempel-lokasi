@@ -3,7 +3,7 @@ import * as MediaLibrary from 'expo-media-library';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Btn, Card, Icon, Screen, type IconName } from '../components/ui';
-import { T } from '../theme';
+import { T, F } from '../theme';
 
 interface Props {
   onDone: (next: 'locations' | 'whatsapp') => void;
@@ -88,10 +88,10 @@ function Perm({ granted, title, desc }: { granted: boolean | null; title: string
 }
 
 const styles = StyleSheet.create({
-  lead: { fontSize: T.font.h2, color: T.color.foreground, lineHeight: 26, fontWeight: '600' },
+  lead: { fontSize: T.font.h2, color: T.color.foreground, lineHeight: 26, fontFamily: F.semibold },
   step: { flexDirection: 'row', gap: T.space.md, alignItems: 'flex-start' },
   stepIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
-  desc: { flex: 1, fontSize: T.font.label, color: T.color.muted, lineHeight: 21 },
-  warn: { color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
+  title: { fontSize: T.font.body, fontFamily: F.bold, color: T.color.foreground },
+  desc: { fontFamily: F.regular, flex: 1, fontSize: T.font.label, color: T.color.muted, lineHeight: 21 },
+  warn: { fontFamily: F.regular, color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
 });

@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import type { ComponentProps, ReactNode } from 'react';
+import { Children, Fragment, isValidElement, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,7 +13,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ripple, T } from '../theme';
+import { F, ripple, T, type } from '../theme';
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
@@ -60,6 +60,7 @@ export function IconButton({
 
 export function Screen({
   title,
+  subtitle,
   onBack,
   children,
   right,
@@ -67,6 +68,7 @@ export function Screen({
   scroll = true,
 }: {
   title: string;
+  subtitle?: string;
   onBack?: () => void;
   children: ReactNode;
   right?: ReactNode;
@@ -78,15 +80,18 @@ export function Screen({
   return (
     <View style={{ flex: 1, backgroundColor: T.color.background }}>
       <View style={[s.header, { paddingTop: insets.top + T.space.xs }]}>
-        {onBack ? <IconButton icon="chevron-back" label="Kembali" onPress={onBack} /> : <View style={{ width: T.space.sm }} />}
+        <View style={s.headerBar}>
+          {onBack ? <IconButton icon="arrow-back" label="Kembali" onPress={onBack} /> : <View />}
+          <View style={s.headerRight}>{right}</View>
+        </View>
         <Text style={s.title} accessibilityRole="header" numberOfLines={1}>
           {title}
         </Text>
-        {right}
+        {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}
       </View>
       {scroll ? (
         <ScrollView
-          contentContainerStyle={{ padding: T.space.md, gap: T.space.md, paddingBottom: footer ? T.space.md : insets.bottom + T.space.xl }}
+          contentContainerStyle={{ paddingHorizontal: T.space.md, paddingTop: T.space.sm, gap: T.space.lg, paddingBottom: footer ? T.space.lg : insets.bottom + T.space.xl }}
           keyboardShouldPersistTaps="handled"
         >
           {children}
@@ -99,20 +104,60 @@ export function Screen({
   );
 }
 
-export function Card({ title, children, style }: { title?: string; children: ReactNode; style?: ViewStyle }) {
+/** Judul bagian kecil (huruf kapital) di atas kelompok. */
+export function Overline({ children, style }: { children: ReactNode; style?: object }) {
   return (
-    <View style={[s.card, style]}>
-      {title ? (
-        <Text style={s.cardTitle} accessibilityRole="header">
-          {title}
-        </Text>
-      ) : null}
+    <Text style={[type.overline, style]} accessibilityRole="header">
       {children}
+    </Text>
+  );
+}
+
+/**
+ * Kelompok konten: judul kecil di luar + blok putih.
+ * `divided` = baris-baris dipisah garis (gaya daftar pengaturan), tanpa padding vertikal.
+ */
+export function Card({
+  title,
+  children,
+  style,
+  divided,
+  note,
+}: {
+  title?: string;
+  children: ReactNode;
+  style?: ViewStyle;
+  divided?: boolean;
+  note?: string;
+}) {
+  const items = Children.toArray(children).filter((c) => isValidElement(c));
+  return (
+    <View style={{ gap: T.space.sm }}>
+      {title ? <Overline style={{ paddingHorizontal: T.space.xs }}>{title}</Overline> : null}
+      <View style={[s.card, divided ? s.cardDivided : s.cardPadded, style]}>
+        {divided
+          ? items.map((c, i) => (
+              <Fragment key={i}>
+                {i > 0 && <View style={s.divider} />}
+                {c}
+              </Fragment>
+            ))
+          : children}
+      </View>
+      {note ? <Text style={[type.small, { paddingHorizontal: T.space.xs }]}>{note}</Text> : null}
     </View>
   );
 }
 
-type BtnKind = 'primary' | 'secondary' | 'danger' | 'ghost';
+type BtnKind = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
+
+const BTN: Record<BtnKind, { bg: string; fg: string; border?: string; ripple: string }> = {
+  primary: { bg: T.color.primary, fg: T.color.onPrimary, ripple: 'rgba(255,255,255,0.22)' },
+  secondary: { bg: T.color.primarySoft, fg: T.color.onPrimarySoft, ripple: 'rgba(11,122,67,0.16)' },
+  outline: { bg: T.color.surface, fg: T.color.foreground, border: T.color.border, ripple: 'rgba(17,24,20,0.08)' },
+  danger: { bg: T.color.destructiveSoft, fg: T.color.destructive, ripple: 'rgba(180,35,24,0.14)' },
+  ghost: { bg: 'transparent', fg: T.color.primary, ripple: 'rgba(11,122,67,0.12)' },
+};
 
 export function Btn({
   label,
@@ -131,8 +176,7 @@ export function Btn({
   disabled?: boolean;
   style?: ViewStyle;
 }) {
-  const bg = { primary: T.color.primary, danger: T.color.destructive, secondary: T.color.surface, ghost: 'transparent' }[kind];
-  const fg = kind === 'primary' || kind === 'danger' ? T.color.onPrimary : kind === 'ghost' ? T.color.primary : T.color.foreground;
+  const k = BTN[kind];
   const off = disabled || loading;
   return (
     <Pressable
@@ -141,20 +185,20 @@ export function Btn({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
-      android_ripple={ripple(kind === 'primary' || kind === 'danger' ? 'rgba(255,255,255,0.25)' : undefined)}
+      android_ripple={ripple(k.ripple)}
       style={({ pressed }) => [
         s.btn,
-        { backgroundColor: bg, opacity: disabled ? 0.45 : pressed ? 0.85 : 1 },
-        kind === 'secondary' && { borderWidth: 1, borderColor: T.color.border },
+        { backgroundColor: k.bg, opacity: disabled ? 0.45 : pressed ? 0.9 : 1 },
+        k.border ? { borderWidth: 1, borderColor: k.border } : null,
         style,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={fg} />
+        <ActivityIndicator color={k.fg} />
       ) : (
         <View style={s.btnInner}>
-          {icon ? <Icon name={icon} size={T.icon.sm} color={fg} /> : null}
-          <Text style={[s.btnText, { color: fg }]} numberOfLines={1}>
+          {icon ? <Icon name={icon} size={T.icon.sm} color={k.fg} /> : null}
+          <Text style={[s.btnText, { color: k.fg }]} numberOfLines={1}>
             {label}
           </Text>
         </View>
@@ -175,8 +219,8 @@ export function ToggleRow({ label, hint, value, onChange }: { label: string; hin
       style={s.row}
     >
       <View style={{ flex: 1 }}>
-        <Text style={s.rowLabel}>{label}</Text>
-        {hint ? <Text style={s.hint}>{hint}</Text> : null}
+        <Text style={type.label}>{label}</Text>
+        {hint ? <Text style={[type.small, { marginTop: 2 }]}>{hint}</Text> : null}
       </View>
       <Switch
         value={value}
@@ -189,6 +233,7 @@ export function ToggleRow({ label, hint, value, onChange }: { label: string; hin
   );
 }
 
+/** Pemilih bersegmen gaya "pil": jalur abu, pilihan aktif putih. */
 export function Segmented<V extends string>({
   options,
   value,
@@ -201,8 +246,8 @@ export function Segmented<V extends string>({
   label: string;
 }) {
   return (
-    <View style={{ gap: T.space.sm }}>
-      <Text style={s.rowLabel}>{label}</Text>
+    <View style={[s.row, { flexDirection: 'column', alignItems: 'stretch', gap: T.space.sm }]}>
+      <Text style={type.label}>{label}</Text>
       <View style={s.seg} accessibilityRole="radiogroup" accessibilityLabel={label}>
         {options.map((o) => {
           const on = o.value === value;
@@ -213,10 +258,9 @@ export function Segmented<V extends string>({
               accessibilityRole="radio"
               accessibilityLabel={o.label}
               accessibilityState={{ checked: on }}
-              android_ripple={ripple()}
-              style={[s.segItem, on && { backgroundColor: T.color.primary }]}
+              style={[s.segItem, on && s.segOn]}
             >
-              <Text style={[s.segText, on && { color: T.color.onPrimary }]}>{o.label}</Text>
+              <Text style={[s.segText, on && { color: T.color.onPrimarySoft, fontFamily: F.bold }]}>{o.label}</Text>
             </Pressable>
           );
         })}
@@ -225,23 +269,39 @@ export function Segmented<V extends string>({
   );
 }
 
-export function Field({ label, helper, error, ...props }: TextInputProps & { label: string; helper?: string; error?: string | null }) {
+export function Field({
+  label,
+  helper,
+  error,
+  onFocus,
+  onBlur,
+  ...props
+}: TextInputProps & { label: string; helper?: string; error?: string | null }) {
+  const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: T.space.xs + 2 }}>
-      <Text style={s.rowLabel}>{label}</Text>
+      <Text style={type.label}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         accessibilityHint={helper}
-        placeholderTextColor={T.color.muted}
-        style={[s.input, error ? { borderColor: T.color.destructive } : null]}
+        placeholderTextColor="#7C857F"
+        style={[s.input, focused && s.inputFocus, error ? { borderColor: T.color.destructive } : null]}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
         {...props}
       />
       {error ? (
-        <Text style={s.error} accessibilityLiveRegion="polite">
+        <Text style={[type.small, { color: T.color.destructive, fontFamily: F.semibold }]} accessibilityLiveRegion="polite">
           {error}
         </Text>
       ) : helper ? (
-        <Text style={s.hint}>{helper}</Text>
+        <Text style={type.small}>{helper}</Text>
       ) : null}
     </View>
   );
@@ -252,7 +312,7 @@ const TONES: Record<Tone, { bg: string; fg: string; icon: IconName }> = {
   warning: { bg: T.color.warningBg, fg: T.color.warningFg, icon: 'warning-outline' },
   info: { bg: T.color.infoBg, fg: T.color.infoFg, icon: 'information-circle-outline' },
   success: { bg: T.color.successBg, fg: T.color.successFg, icon: 'checkmark-circle-outline' },
-  danger: { bg: '#FEE2E2', fg: T.color.destructive, icon: 'alert-circle-outline' },
+  danger: { bg: T.color.destructiveSoft, fg: T.color.destructive, icon: 'alert-circle-outline' },
 };
 
 export function Notice({ children, tone = 'warning' }: { children: ReactNode; tone?: Tone }) {
@@ -260,7 +320,7 @@ export function Notice({ children, tone = 'warning' }: { children: ReactNode; to
   return (
     <View style={[s.notice, { backgroundColor: t.bg }]}>
       <Icon name={t.icon} size={T.icon.sm} color={t.fg} />
-      <Text style={[s.noticeText, { color: t.fg }]}>{children}</Text>
+      <Text style={[type.small, { flex: 1, color: t.fg, fontSize: 14, lineHeight: 20 }]}>{children}</Text>
     </View>
   );
 }
@@ -269,23 +329,25 @@ export function EmptyState({ icon, title, body, action }: { icon: IconName; titl
   return (
     <View style={s.empty}>
       <View style={s.emptyIcon}>
-        <Icon name={icon} size={36} color={T.color.primary} />
+        <Icon name={icon} size={32} color={T.color.primary} />
       </View>
-      <Text style={s.emptyTitle}>{title}</Text>
-      <Text style={s.emptyBody}>{body}</Text>
+      <Text style={[type.h2, { textAlign: 'center' }]}>{title}</Text>
+      <Text style={[type.body, { color: T.color.muted, textAlign: 'center', fontSize: 15 }]}>{body}</Text>
       {action}
     </View>
   );
 }
 
-/** Baris navigasi (label + nilai + panah). */
+/** Baris navigasi (ikon + label + nilai + panah). */
 export function NavRow({ icon, label, value, onPress }: { icon: IconName; label: string; value?: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={value} android_ripple={ripple()} style={s.nav}>
-      <Icon name={icon} color={T.color.primary} />
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={value} android_ripple={ripple()} style={s.row}>
+      <View style={s.navIcon}>
+        <Icon name={icon} size={T.icon.sm} color={T.color.onPrimarySoft} />
+      </View>
       <View style={{ flex: 1 }}>
-        <Text style={s.rowLabel}>{label}</Text>
-        {value ? <Text style={s.hint}>{value}</Text> : null}
+        <Text style={type.label}>{label}</Text>
+        {value ? <Text style={[type.small, { marginTop: 2 }]}>{value}</Text> : null}
       </View>
       <Icon name="chevron-forward" size={T.icon.sm} color={T.color.muted} />
     </Pressable>
@@ -293,54 +355,47 @@ export function NavRow({ icon, label, value, onPress }: { icon: IconName; label:
 }
 
 export const s = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: T.space.xs,
-    paddingHorizontal: T.space.xs,
-    paddingBottom: T.space.xs,
-    backgroundColor: T.color.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: T.color.divider,
-  },
-  title: { flex: 1, fontSize: T.font.title, fontWeight: '700', color: T.color.foreground },
+  header: { backgroundColor: T.color.background, paddingHorizontal: T.space.md, paddingBottom: T.space.sm },
+  headerBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: T.touch, marginLeft: -T.space.sm, marginRight: -T.space.sm },
+  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  title: { ...type.title, marginTop: 2 },
+  subtitle: { ...type.small, fontSize: 14, marginTop: 2 },
   footer: {
     paddingHorizontal: T.space.md,
     paddingTop: T.space.md,
     gap: T.space.sm,
     backgroundColor: T.color.surface,
-    borderTopWidth: 1,
-    borderTopColor: T.color.divider,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: T.color.border,
   },
   iconBtn: { width: T.touch, height: T.touch, borderRadius: T.touch / 2, alignItems: 'center', justifyContent: 'center' },
-  card: { backgroundColor: T.color.surface, borderRadius: T.radius.lg, padding: T.space.md, gap: T.space.md, borderWidth: 1, borderColor: T.color.divider },
-  cardTitle: { fontSize: T.font.h2, fontWeight: '700', color: T.color.foreground },
-  btn: { minHeight: 52, borderRadius: T.radius.md, alignItems: 'center', justifyContent: 'center', paddingHorizontal: T.space.md, overflow: 'hidden' },
+  card: { backgroundColor: T.color.surface, borderRadius: T.radius.lg, overflow: 'hidden' },
+  cardPadded: { padding: T.space.md, gap: T.space.md },
+  cardDivided: {},
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: T.color.border, marginLeft: T.space.md },
+  btn: { minHeight: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: T.space.md, overflow: 'hidden' },
   btnInner: { flexDirection: 'row', alignItems: 'center', gap: T.space.sm },
-  btnText: { fontSize: T.font.body, fontWeight: '700' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: T.touch },
-  rowLabel: { fontSize: T.font.label, color: T.color.foreground, fontWeight: '600' },
-  hint: { fontSize: T.font.small, color: T.color.muted, marginTop: 2, lineHeight: 19 },
-  error: { fontSize: T.font.small, color: T.color.destructive, fontWeight: '600' },
-  seg: { flexDirection: 'row', borderRadius: T.radius.md, borderWidth: 1, borderColor: T.color.border, overflow: 'hidden' },
-  segItem: { flex: 1, minHeight: T.touch, alignItems: 'center', justifyContent: 'center', backgroundColor: T.color.surface },
-  segText: { fontSize: T.font.label, fontWeight: '600', color: T.color.foreground },
+  btnText: { fontFamily: F.bold, fontSize: T.font.body },
+  row: { flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: 56, paddingHorizontal: T.space.md, paddingVertical: 12 },
+  seg: { flexDirection: 'row', borderRadius: T.radius.md, backgroundColor: T.color.divider, padding: 3 },
+  segItem: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: T.radius.sm + 2 },
+  segOn: { backgroundColor: T.color.surface, elevation: 1, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 } },
+  segText: { fontFamily: F.semibold, fontSize: T.font.label, color: T.color.muted },
   input: {
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: T.color.border,
     borderRadius: T.radius.md,
     paddingHorizontal: T.space.md,
     paddingVertical: 12,
-    minHeight: T.touch,
+    minHeight: 52,
+    fontFamily: F.medium,
     fontSize: T.font.body,
     color: T.color.foreground,
-    backgroundColor: T.color.surface,
+    backgroundColor: '#FAFBF9',
   },
-  notice: { flexDirection: 'row', gap: T.space.sm, borderRadius: T.radius.md, padding: T.space.md, alignItems: 'flex-start' },
-  noticeText: { flex: 1, fontSize: T.font.small + 1, lineHeight: 20 },
-  empty: { alignItems: 'center', paddingVertical: T.space.xl, paddingHorizontal: T.space.md, gap: T.space.sm },
-  emptyIcon: { width: 72, height: 72, borderRadius: 36, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: T.space.sm },
-  emptyTitle: { fontSize: T.font.h2, fontWeight: '700', color: T.color.foreground, textAlign: 'center' },
-  emptyBody: { fontSize: T.font.body - 1, color: T.color.muted, textAlign: 'center', lineHeight: 22, marginBottom: T.space.md },
-  nav: { flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: 56 },
+  inputFocus: { borderColor: T.color.primary, backgroundColor: T.color.surface },
+  notice: { flexDirection: 'row', gap: T.space.sm, borderRadius: T.radius.md, padding: 12, alignItems: 'flex-start' },
+  empty: { alignItems: 'center', paddingVertical: T.space.xl, paddingHorizontal: T.space.lg, gap: T.space.sm },
+  emptyIcon: { width: 64, height: 64, borderRadius: 20, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: T.space.sm },
+  navIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center' },
 });

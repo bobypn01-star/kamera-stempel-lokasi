@@ -73,8 +73,9 @@ export interface SavedPhoto {
  * sending = sedang dikirim
  * sent    = terkirim
  * failed  = gagal permanen (mis. nomor tidak terdaftar) — perlu tindakan
+ * manual  = dikirim manual lewat aplikasi WhatsApp (tidak dikirim ulang otomatis)
  */
-export type HistoryStatus = 'local' | 'queued' | 'sending' | 'sent' | 'failed';
+export type HistoryStatus = 'local' | 'queued' | 'sending' | 'sent' | 'failed' | 'manual';
 
 /** Satu foto di riwayat (disimpan 7 hari, hanya bisa dilihat di aplikasi). */
 export interface HistoryItem {

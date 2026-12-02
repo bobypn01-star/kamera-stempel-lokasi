@@ -3,7 +3,7 @@ import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { api, normalizePhone, type Group, type SessionInfo } from '../api';
 import { useApp } from '../AppContext';
 import { Btn, Card, Field, Icon, IconButton, Notice, Screen, Segmented } from '../components/ui';
-import { ripple, T } from '../theme';
+import { ripple, T, F } from '../theme';
 import { newId } from '../storage';
 
 const LOCAL_URL = 'http://127.0.0.1:3000';
@@ -361,17 +361,17 @@ function RecipientsCard({
 
 const styles = StyleSheet.create({
   okRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.sm },
-  ok: { color: T.color.successFg, fontWeight: '700', fontSize: T.font.label },
-  status: { fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
-  err: { color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
-  hint: { fontSize: T.font.small + 1, color: T.color.muted, lineHeight: 20 },
+  ok: { color: T.color.successFg, fontFamily: F.bold, fontSize: T.font.label },
+  status: { fontSize: T.font.body, fontFamily: F.bold, color: T.color.foreground },
+  err: { fontFamily: F.regular, color: T.color.destructive, fontSize: T.font.small + 1, lineHeight: 20 },
+  hint: { fontFamily: F.regular, fontSize: T.font.small + 1, color: T.color.muted, lineHeight: 20 },
   codeBox: { alignItems: 'center', gap: T.space.sm, padding: T.space.md, backgroundColor: T.color.successBg, borderRadius: T.radius.md },
-  code: { fontSize: 34, fontWeight: '800', letterSpacing: 4, color: T.color.foreground },
+  code: { fontSize: 34, fontFamily: F.extrabold, letterSpacing: 4, color: T.color.foreground },
   qr: { width: 260, height: 260 },
   item: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: T.color.divider },
   itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: 56, overflow: 'hidden' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.xs + 2 },
-  name: { flexShrink: 1, fontSize: T.font.body, fontWeight: '700', color: T.color.foreground },
-  meta: { fontSize: T.font.small, color: T.color.muted, marginTop: 2 },
-  sub: { fontSize: T.font.label, fontWeight: '700', color: T.color.foreground, marginTop: T.space.sm },
+  name: { flexShrink: 1, fontSize: T.font.body, fontFamily: F.bold, color: T.color.foreground },
+  meta: { fontFamily: F.regular, fontSize: T.font.small, color: T.color.muted, marginTop: 2 },
+  sub: { fontSize: T.font.label, fontFamily: F.bold, color: T.color.foreground, marginTop: T.space.sm },
 });

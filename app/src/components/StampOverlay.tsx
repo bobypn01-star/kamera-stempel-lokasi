@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { formatDate, formatTime, timezoneLabel } from '../format';
-import { T } from '../theme';
+import { T, F } from '../theme';
 import type { OverlaySettings, StampData } from '../types';
 
 const SIZE_FACTOR = { S: 0.03, M: 0.037, L: 0.046 } as const;
@@ -79,10 +79,11 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   bar: { backgroundColor: T.color.accent, borderRadius: 2 },
   text: {
+    fontFamily: F.medium,
     color: '#FFFFFF',
     textShadowColor: 'rgba(0,0,0,0.9)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 2,
   },
-  bold: { fontWeight: '700' },
+  bold: { fontFamily: F.bold },
 });

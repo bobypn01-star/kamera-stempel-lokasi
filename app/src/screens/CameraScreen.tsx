@@ -1,4 +1,5 @@
 import { CameraView, useCameraPermissions, type FlashMode } from 'expo-camera';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,7 +7,7 @@ import { useApp } from '../AppContext';
 import { StampOverlay } from '../components/StampOverlay';
 import { Btn, Icon, IconButton, type IconName } from '../components/ui';
 import { stampFor } from '../format';
-import { ripple, T } from '../theme';
+import { ripple, T, F } from '../theme';
 import type { StampData } from '../types';
 
 export interface CapturedPhoto {
@@ -82,6 +83,7 @@ export function CameraScreen({ onCaptured, onChangeLocation, lastThumbUri, onOpe
 
   return (
     <View style={styles.root}>
+      <StatusBar style="light" />
       <View style={[styles.topBar, { paddingTop: insets.top + T.space.xs }]}>
         <IconButton icon="chevron-back" label="Kembali ke daftar lokasi" color={T.color.onCamera} rippleColor="rgba(255,255,255,0.3)" onPress={onChangeLocation} />
         <Pressable
@@ -168,7 +170,7 @@ export function CameraScreen({ onCaptured, onChangeLocation, lastThumbUri, onOpe
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.color.cameraBg },
   center: { alignItems: 'center', justifyContent: 'center', gap: T.space.md },
-  permText: { color: T.color.onCamera, fontSize: T.font.body, textAlign: 'center' },
+  permText: { fontFamily: F.regular, color: T.color.onCamera, fontSize: T.font.body, textAlign: 'center' },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: T.space.xs, paddingHorizontal: T.space.xs, paddingBottom: T.space.sm },
   locChip: {
     flex: 1,
@@ -181,7 +183,7 @@ const styles = StyleSheet.create({
     backgroundColor: T.color.cameraControl,
     overflow: 'hidden',
   },
-  locText: { flex: 1, color: T.color.onCamera, fontSize: T.font.body, fontWeight: '700' },
+  locText: { flex: 1, color: T.color.onCamera, fontSize: T.font.body, fontFamily: F.bold },
   bottom: { flex: 1, justifyContent: 'center', gap: T.space.md, paddingTop: T.space.md },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
   shutter: {
@@ -206,5 +208,5 @@ const styles = StyleSheet.create({
   thumbImg: { width: 56, height: 56 },
   sideBtn: { width: 56, height: 56, borderRadius: 28, backgroundColor: T.color.cameraControl },
   sendInfo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: T.space.sm, paddingHorizontal: T.space.md },
-  sendText: { color: T.color.onCamera, fontSize: T.font.small + 1, fontWeight: '600' },
+  sendText: { color: T.color.onCamera, fontSize: T.font.small + 1, fontFamily: F.semibold },
 });

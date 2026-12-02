@@ -5,7 +5,7 @@ import { StampOverlay } from '../components/StampOverlay';
 import { Btn, Card, Field, Screen } from '../components/ui';
 import { stampFor } from '../format';
 import { newId } from '../storage';
-import { T } from '../theme';
+import { T, F } from '../theme';
 import type { LocationTemplate } from '../types';
 
 interface Props {
@@ -54,7 +54,7 @@ export function LocationFormScreen({ initial, onDone, onSavedOpenCamera }: Props
 
   return (
     <Screen
-      title={isNew ? 'Tambah Lokasi' : 'Ubah Lokasi'}
+      title={isNew ? 'Tambah lokasi' : 'Ubah lokasi'}
       onBack={onDone}
       footer={
         isNew ? (
@@ -107,5 +107,5 @@ export function LocationFormScreen({ initial, onDone, onSavedOpenCamera }: Props
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: T.space.sm },
-  sample: { backgroundColor: '#5B7083', borderRadius: T.radius.sm, overflow: 'hidden', alignSelf: 'center' },
+  sample: { backgroundColor: '#55665C', borderRadius: T.radius.sm, overflow: 'hidden', alignSelf: 'center' },
 });

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import { ensureTermuxPermission, hasTermuxPermission, isTermuxInstalled, termuxKsl } from '../modules/ksl-media';
+import { ensureTermuxPermission, hasTermuxPermission, isTermuxInstalled, shareToWhatsApp, termuxKsl } from '../modules/ksl-media';
 import { api, type SessionInfo } from './api';
 import { useApp } from './AppContext';
 import { backoffMs, classifyError, deleteFile, fileExists, pruneHistory, storeHistoryFiles } from './history';
@@ -34,6 +34,13 @@ interface Ctx {
   addPhoto: (p: NewPhoto) => Promise<string>;
   /** Masukkan / masukkan ulang foto ke antrean (opsional ganti tujuan). */
   sendItem: (id: string, recipient?: Recipient) => void;
+  /**
+   * Tombol "Kirim sekarang": masukkan ke antrean lalu laporkan apakah bisa langsung terkirim.
+   * 'offline' = server mati, 'wa_down' = WhatsApp belum tersambung → tampilkan pilihan ke pengguna.
+   */
+  sendNow: (id: string, recipient?: Recipient) => Promise<'sending' | 'offline' | 'wa_down'>;
+  /** Kirim manual lewat aplikasi WhatsApp (cadangan bila server bermasalah). */
+  sendManual: (id: string, recipient?: Recipient) => Promise<{ ok: boolean; error?: string }>;
   removeItem: (id: string) => void;
   processQueue: () => Promise<void>;
 }
@@ -222,6 +229,50 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     [patch, processQueue],
   );
 
+  const sendNow = useCallback(
+    async (id: string, recipient?: Recipient) => {
+      sendItem(id, recipient);
+      let info: SessionInfo | null = null;
+      try {
+        info = await api.session(apiConfig);
+        setServer('online');
+        setWa(info);
+      } catch {
+        setServer('offline');
+        return 'offline' as const;
+      }
+      return info.status === 'connected' ? ('sending' as const) : ('wa_down' as const);
+    },
+    [sendItem, apiConfig],
+  );
+
+  const sendManual = useCallback(
+    async (id: string, recipient?: Recipient) => {
+      const h = histRef.current.find((x) => x.id === id);
+      if (!h) return { ok: false, error: 'Foto tidak ditemukan' };
+      const file = fileExists(h.fullPath) ? h.fullPath! : h.viewPath;
+      if (!file) return { ok: false, error: 'Berkas foto tidak ditemukan' };
+      const to = recipient?.to ?? h.to;
+      const r = await shareToWhatsApp(file, to, h.caption);
+      if (!r.ok) {
+        return {
+          ok: false,
+          error: r.error === 'not_installed' ? 'Aplikasi WhatsApp tidak ditemukan di HP ini.' : `Gagal membuka WhatsApp: ${r.error}`,
+        };
+      }
+      // Dianggap dikirim manual → keluarkan dari antrean agar tidak terkirim dua kali.
+      patch(id, {
+        status: 'manual',
+        sentAt: Date.now(),
+        nextTryAt: undefined,
+        lastError: undefined,
+        ...(recipient ? { to: recipient.to, recipientName: recipient.name } : {}),
+      });
+      return { ok: true };
+    },
+    [patch],
+  );
+
   const removeItem = useCallback(
     (id: string) => {
       const h = histRef.current.find((x) => x.id === id);
@@ -291,6 +342,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         queuedCount,
         addPhoto,
         sendItem,
+        sendNow,
+        sendManual,
         removeItem,
         processQueue,
       }}

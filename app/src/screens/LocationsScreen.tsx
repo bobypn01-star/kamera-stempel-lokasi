@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Fragment, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApp } from '../AppContext';
-import { Btn, EmptyState, Field, Icon, IconButton, Notice, Screen, type IconName } from '../components/ui';
-import { serverActionMessage, useService, type ServerState } from '../ServiceContext';
 import type { SessionInfo } from '../api';
-import { ripple, T } from '../theme';
+import { useApp } from '../AppContext';
+import { Btn, EmptyState, Field, Icon, IconButton, Notice, Overline, Screen, type IconName } from '../components/ui';
+import { serverActionMessage, useService, type ServerState } from '../ServiceContext';
+import { F, ripple, T, type } from '../theme';
 import type { LocationTemplate } from '../types';
 
 interface Props {
@@ -17,6 +17,20 @@ interface Props {
   onHistory: () => void;
 }
 
+const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+function usedAgo(ts?: number): string | null {
+  if (!ts) return null;
+  const m = Math.floor((Date.now() - ts) / 60000);
+  if (m < 1) return 'Baru saja dipakai';
+  if (m < 60) return `Dipakai ${m} menit lalu`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `Dipakai ${h} jam lalu`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? 'Dipakai kemarin' : `Dipakai ${d} hari lalu`;
+}
+
 /** Layar utama: pilih lokasi dulu, lalu kamera terbuka. */
 export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp, onHistory }: Props) {
   const { templates, setTemplates, settings, updateSettings, selectTemplate, defaultRecipient } = useApp();
@@ -25,6 +39,7 @@ export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp,
   const [menuFor, setMenuFor] = useState<LocationTemplate | null>(null);
   const [serverMsg, setServerMsg] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
+  const now = new Date();
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -53,12 +68,17 @@ export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp,
     ]);
   };
 
+  const turnOn = async () => {
+    setServerMsg(null);
+    setServerMsg(serverActionMessage(await startServer()));
+  };
+
   return (
     <Screen
-      title="Pilih Lokasi"
-      scroll={false}
+      title="Pilih lokasi"
+      subtitle={`${HARI[now.getDay()]}, ${now.getDate()} ${BULAN[now.getMonth()]}`}
       right={
-        <View style={{ flexDirection: 'row' }}>
+        <>
           <View>
             <IconButton icon="time-outline" label={`Riwayat${queuedCount ? `, ${queuedCount} foto dalam antrean` : ''}`} onPress={onHistory} />
             {queuedCount > 0 && (
@@ -68,102 +88,97 @@ export function LocationsScreen({ onPick, onAdd, onEdit, onSettings, onWhatsApp,
             )}
           </View>
           <IconButton icon="settings-outline" label="Pengaturan" onPress={onSettings} />
-        </View>
+        </>
       }
-      footer={<Btn label="Tambah lokasi" icon="add" onPress={onAdd} />}
+      footer={<Btn label="Tambah lokasi" icon="add" kind="secondary" onPress={onAdd} />}
     >
-      <FlatList
-        data={list}
-        keyExtractor={(t) => t.id}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: T.space.md, gap: T.space.sm, flexGrow: 1 }}
-        ListHeaderComponent={
-          <View style={{ gap: T.space.md, marginBottom: T.space.sm }}>
-            <WaStatus
-              server={server}
-              wa={wa}
-              recipient={defaultRecipient?.name ?? null}
-              autoSend={settings.autoSend}
-              queued={queuedCount}
-              onPress={onWhatsApp}
-              onRetry={refreshStatus}
-            />
-            {server === 'offline' && (
-              <Btn
-                label="Nyalakan server"
-                icon="power"
-                loading={serverBusy}
-                onPress={async () => {
-                  setServerMsg(null);
-                  setServerMsg(serverActionMessage(await startServer()));
-                }}
-              />
-            )}
-            {serverMsg && <Notice tone="danger">{serverMsg}</Notice>}
-            {templates.length > 5 && (
-              <Field label="Cari lokasi" value={query} onChangeText={setQuery} placeholder="Nama tempat atau alamat" returnKeyType="search" />
-            )}
-            {templates.length > 0 && <Text style={styles.section}>Ketuk lokasi untuk membuka kamera</Text>}
-          </View>
-        }
-        ListEmptyComponent={
-          templates.length === 0 ? (
-            <EmptyState
-              icon="location-outline"
-              title="Belum ada lokasi"
-              body={'Tambahkan tempat yang sering Anda kunjungi.\nContoh: SD Layungsari — Kp. Layungsari, Desa Tanggeung.'}
-            />
-          ) : (
-            <Text style={styles.noResult}>Tidak ada lokasi yang cocok dengan "{query}".</Text>
-          )
-        }
-        renderItem={({ item }) => (
-          <View style={styles.item}>
-            <Pressable
-              style={styles.itemMain}
-              onPress={() => pick(item)}
-              android_ripple={ripple()}
-              accessibilityRole="button"
-              accessibilityLabel={`${item.name}. ${item.address}`}
-              accessibilityHint="Membuka kamera dengan lokasi ini"
-            >
-              <View style={styles.pin}>
-                <Icon name="location" size={T.icon.md} color={T.color.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.name} numberOfLines={1}>
-                  {item.name}
-                </Text>
-                {item.address ? (
-                  <Text style={styles.addr} numberOfLines={2}>
-                    {item.address}
-                  </Text>
-                ) : null}
-              </View>
-              <Icon name="camera-outline" size={T.icon.md} color={T.color.primary} />
-            </Pressable>
-            <IconButton icon="ellipsis-vertical" label={`Opsi untuk ${item.name}`} color={T.color.muted} onPress={() => setMenuFor(item)} />
-          </View>
-        )}
+      <StatusStrip
+        server={server}
+        wa={wa}
+        recipient={defaultRecipient?.name ?? null}
+        autoSend={settings.autoSend}
+        queued={queuedCount}
+        busy={serverBusy}
+        onPress={onWhatsApp}
+        onRetry={refreshStatus}
+        onTurnOn={turnOn}
       />
+      {serverMsg && <Notice tone="danger">{serverMsg}</Notice>}
+
+      {templates.length > 5 && <Field label="Cari lokasi" value={query} onChangeText={setQuery} placeholder="Nama tempat atau alamat" returnKeyType="search" />}
+
+      {templates.length === 0 ? (
+        <EmptyState
+          icon="location-outline"
+          title="Belum ada lokasi"
+          body={'Tambahkan tempat yang sering Anda kunjungi.\nContoh: SD Layungsari — Kp. Layungsari, Desa Tanggeung.'}
+        />
+      ) : list.length === 0 ? (
+        <Text style={[type.body, { color: T.color.muted, textAlign: 'center', marginTop: T.space.lg }]}>Tidak ada lokasi yang cocok dengan "{query}".</Text>
+      ) : (
+        <View style={{ gap: T.space.sm }}>
+          <Overline style={{ paddingHorizontal: T.space.xs }}>Ketuk lokasi untuk memotret</Overline>
+          <View style={styles.group}>
+            {list.map((item, i) => {
+              const ago = usedAgo(item.lastUsedAt);
+              const recent = i === 0 && !!item.lastUsedAt && !query;
+              return (
+                <Fragment key={item.id}>
+                  {i > 0 && <View style={styles.divider} />}
+                  <View style={styles.item}>
+                    <Pressable
+                      style={styles.itemMain}
+                      onPress={() => pick(item)}
+                      android_ripple={ripple()}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.name}. ${item.address}`}
+                      accessibilityHint="Membuka kamera dengan lokasi ini"
+                    >
+                      <View style={[styles.pin, recent && { backgroundColor: T.color.primary }]}>
+                        <Icon name="location" size={T.icon.sm} color={recent ? T.color.onPrimary : T.color.primary} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={type.label} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        {item.address ? (
+                          <Text style={[type.small, { fontSize: 14, lineHeight: 19 }]} numberOfLines={2}>
+                            {item.address}
+                          </Text>
+                        ) : null}
+                        {ago ? <Text style={styles.ago}>{ago}</Text> : null}
+                      </View>
+                      <Icon name="camera" size={T.icon.md} color={T.color.primary} />
+                    </Pressable>
+                    <IconButton icon="ellipsis-vertical" label={`Opsi untuk ${item.name}`} color={T.color.muted} onPress={() => setMenuFor(item)} />
+                  </View>
+                </Fragment>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
       <Modal visible={!!menuFor} transparent animationType="slide" onRequestClose={() => setMenuFor(null)}>
         <Pressable style={styles.backdrop} onPress={() => setMenuFor(null)} accessibilityLabel="Tutup menu" />
         <View style={[styles.sheet, { paddingBottom: insets.bottom + T.space.md }]}>
-          <Text style={styles.sheetTitle} numberOfLines={1}>
+          <View style={styles.grip} />
+          <Text style={[type.h2, { marginBottom: T.space.xs }]} numberOfLines={1}>
             {menuFor?.name}
           </Text>
-          <SheetRow
-            icon="create-outline"
-            label="Ubah lokasi"
-            onPress={() => {
-              const t = menuFor;
-              setMenuFor(null);
-              if (t) onEdit(t);
-            }}
-          />
-          <SheetRow icon="trash-outline" label="Hapus lokasi" danger onPress={() => menuFor && confirmDelete(menuFor)} />
-          <Btn label="Batal" kind="secondary" onPress={() => setMenuFor(null)} />
+          <ScrollView>
+            <SheetRow
+              icon="create-outline"
+              label="Ubah lokasi"
+              onPress={() => {
+                const t = menuFor;
+                setMenuFor(null);
+                if (t) onEdit(t);
+              }}
+            />
+            <SheetRow icon="trash-outline" label="Hapus lokasi" danger onPress={() => menuFor && confirmDelete(menuFor)} />
+          </ScrollView>
+          <Btn label="Batal" kind="outline" onPress={() => setMenuFor(null)} />
         </View>
       </Modal>
     </Screen>
@@ -175,88 +190,117 @@ function SheetRow({ icon, label, onPress, danger }: { icon: IconName; label: str
   return (
     <Pressable onPress={onPress} style={styles.sheetRow} android_ripple={ripple()} accessibilityRole="button" accessibilityLabel={label}>
       <Icon name={icon} color={c} />
-      <Text style={[styles.sheetLabel, { color: c }]}>{label}</Text>
+      <Text style={[type.label, { color: c, fontSize: 16 }]}>{label}</Text>
     </Pressable>
   );
 }
 
-/** Kartu kesiapan WhatsApp — terlihat sebelum memotret. */
-function WaStatus({
+/** Status kesiapan kirim — ringkas, satu baris, terlihat sebelum memotret. */
+function StatusStrip({
   server,
   wa,
   recipient,
   autoSend,
   queued,
+  busy,
   onPress,
   onRetry,
+  onTurnOn,
 }: {
   server: ServerState;
   wa: SessionInfo | null;
   recipient: string | null;
   autoSend: boolean;
   queued: number;
+  busy: boolean;
   onPress: () => void;
   onRetry: () => void;
+  onTurnOn: () => void;
 }) {
-  let tone: 'ok' | 'warn' | 'bad' = 'warn';
-  let icon: IconName = 'alert-circle';
-  let title = 'Memeriksa WhatsApp…';
+  let tone: 'ok' | 'warn' | 'bad' | 'idle' = 'idle';
+  let title = 'Memeriksa server…';
   let body = '';
-  const q = queued > 0 ? ` ${queued} foto menunggu di antrean.` : '';
+  const q = queued > 0 ? `${queued} foto di antrean` : '';
 
   if (server === 'unset') {
+    tone = 'warn';
     title = 'WhatsApp belum diatur';
-    body = 'Ketuk untuk mengatur server & menautkan WhatsApp.';
+    body = 'Ketuk untuk mengatur';
   } else if (server === 'offline') {
     tone = 'bad';
-    icon = 'cloud-offline-outline';
-    title = 'Server Termux mati';
-    body = `Foto tetap bisa diambil & masuk antrean.${q}`;
+    title = 'Server mati';
+    body = q || 'Foto tetap tersimpan & masuk antrean';
   } else if (server === 'online' && wa) {
     if (wa.status !== 'connected') {
-      title = wa.status === 'connecting' ? 'WhatsApp sedang menyambung…' : 'WhatsApp belum ditautkan';
-      body = `Ketuk untuk menautkan.${q}`;
+      tone = 'warn';
+      title = wa.status === 'connecting' ? 'WhatsApp menyambung…' : 'WhatsApp belum ditautkan';
+      body = q || 'Ketuk untuk menautkan';
     } else if (!recipient) {
-      title = 'Tujuan pengiriman belum dipilih';
-      body = 'Ketuk untuk menambah nomor atau grup tujuan.';
+      tone = 'warn';
+      title = 'Tujuan belum dipilih';
+      body = 'Ketuk untuk menambah tujuan';
     } else {
       tone = 'ok';
-      icon = 'checkmark-circle';
-      title = autoSend ? `Siap kirim otomatis ke ${recipient}` : `Tertaut — kirim manual ke ${recipient}`;
-      body = queued > 0 ? `Mengirim ${queued} foto dari antrean…` : 'Ketuk untuk mengubah tujuan.';
+      title = autoSend ? `Siap kirim ke ${recipient}` : `Tertaut · kirim manual ke ${recipient}`;
+      body = queued > 0 ? `Mengirim ${q}…` : 'Kirim otomatis aktif';
     }
   }
 
-  const c =
-    tone === 'ok'
-      ? { bg: T.color.successBg, fg: T.color.successFg }
-      : tone === 'bad'
-        ? { bg: '#FEE2E2', fg: T.color.destructive }
-        : { bg: T.color.warningBg, fg: T.color.warningFg };
+  const dot = { ok: T.color.primary, warn: T.color.accent, bad: T.color.destructive, idle: T.color.border }[tone];
 
   return (
-    <View style={[styles.wa, { backgroundColor: c.bg }]}>
+    <View style={styles.strip}>
       <Pressable
         onPress={onPress}
         android_ripple={ripple()}
-        style={styles.waMain}
+        style={styles.stripMain}
         accessibilityRole="button"
         accessibilityLabel={`${title}. ${body}`}
         accessibilityLiveRegion="polite"
       >
-        {server === 'unknown' ? <ActivityIndicator color={c.fg} /> : <Icon name={icon} color={c.fg} />}
+        {server === 'unknown' ? (
+          <ActivityIndicator size="small" color={T.color.muted} />
+        ) : (
+          <View style={[styles.dotRing, { borderColor: dot + '40' }]}>
+            <View style={[styles.dot, { backgroundColor: dot }]} />
+          </View>
+        )}
         <View style={{ flex: 1 }}>
-          <Text style={[styles.waTitle, { color: c.fg }]}>{title}</Text>
-          {body ? <Text style={[styles.waBody, { color: c.fg }]}>{body}</Text> : null}
+          <Text style={type.label} numberOfLines={1}>
+            {title}
+          </Text>
+          {body ? (
+            <Text style={type.small} numberOfLines={1}>
+              {body}
+            </Text>
+          ) : null}
         </View>
       </Pressable>
-      {server !== 'unset' && <IconButton icon="refresh" label="Periksa ulang status WhatsApp" color={c.fg} onPress={onRetry} />}
+      {server === 'offline' ? (
+        <Pressable onPress={onTurnOn} disabled={busy} style={styles.turnOn} android_ripple={ripple('rgba(255,255,255,0.25)')} accessibilityRole="button" accessibilityLabel="Nyalakan server">
+          {busy ? <ActivityIndicator size="small" color={T.color.onPrimary} /> : <Icon name="power" size={18} color={T.color.onPrimary} />}
+          <Text style={styles.turnOnText}>{busy ? 'Menyalakan' : 'Nyalakan'}</Text>
+        </Pressable>
+      ) : server !== 'unset' ? (
+        <IconButton icon="refresh" label="Periksa ulang status" color={T.color.muted} onPress={onRetry} />
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { fontSize: T.font.small, color: T.color.muted, fontWeight: '600' },
+  strip: { flexDirection: 'row', alignItems: 'center', backgroundColor: T.color.surface, borderRadius: T.radius.lg, paddingRight: T.space.sm, overflow: 'hidden' },
+  stripMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingLeft: T.space.md },
+  dotRing: { width: 22, height: 22, borderRadius: 11, borderWidth: 4, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  turnOn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: T.color.primary, borderRadius: T.radius.pill, paddingHorizontal: 14, minHeight: 40, overflow: 'hidden' },
+  turnOnText: { fontFamily: F.bold, fontSize: 14, color: T.color.onPrimary },
+  group: { backgroundColor: T.color.surface, borderRadius: T.radius.lg, overflow: 'hidden' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: T.color.border, marginLeft: 68 },
+  item: { flexDirection: 'row', alignItems: 'center', paddingRight: T.space.xs },
+  itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: T.space.md, paddingVertical: 14, paddingLeft: T.space.md, paddingRight: T.space.sm, minHeight: 72 },
+  pin: { width: 36, height: 36, borderRadius: 12, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  ago: { fontFamily: F.semibold, fontSize: 12, color: T.color.primary, marginTop: 2 },
   badge: {
     position: 'absolute',
     top: 4,
@@ -268,36 +312,12 @@ const styles = StyleSheet.create({
     backgroundColor: T.color.destructive,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: T.color.background,
   },
-  badgeText: { color: T.color.onDestructive, fontSize: 11, fontWeight: '800' },
-  noResult: { fontSize: T.font.body, color: T.color.muted, textAlign: 'center', marginTop: T.space.lg },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: T.color.surface,
-    borderRadius: T.radius.lg,
-    borderWidth: 1,
-    borderColor: T.color.divider,
-    overflow: 'hidden',
-    paddingRight: T.space.xs,
-  },
-  itemMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: T.space.md, padding: T.space.md, minHeight: 72 },
-  pin: { width: 44, height: 44, borderRadius: 22, backgroundColor: T.color.primarySoft, alignItems: 'center', justifyContent: 'center' },
-  name: { fontSize: T.font.h2 - 1, fontWeight: '700', color: T.color.foreground },
-  addr: { fontSize: T.font.small + 1, color: T.color.muted, marginTop: 2, lineHeight: 20 },
-  wa: { flexDirection: 'row', alignItems: 'center', borderRadius: T.radius.lg, overflow: 'hidden', paddingRight: T.space.xs },
-  waMain: { flex: 1, flexDirection: 'row', gap: T.space.md, padding: T.space.md, alignItems: 'center' },
-  waTitle: { fontSize: T.font.body, fontWeight: '700' },
-  waBody: { fontSize: T.font.small, marginTop: 2 },
+  badgeText: { fontFamily: F.extrabold, color: T.color.onDestructive, fontSize: 10 },
   backdrop: { flex: 1, backgroundColor: T.color.scrim },
-  sheet: {
-    backgroundColor: T.color.surface,
-    borderTopLeftRadius: T.radius.lg + 4,
-    borderTopRightRadius: T.radius.lg + 4,
-    padding: T.space.md,
-    gap: T.space.xs,
-  },
-  sheetTitle: { fontSize: T.font.h2, fontWeight: '700', color: T.color.foreground, marginBottom: T.space.sm },
+  sheet: { backgroundColor: T.color.surface, borderTopLeftRadius: T.radius.xl, borderTopRightRadius: T.radius.xl, padding: T.space.md, gap: T.space.xs },
+  grip: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: T.color.border, marginBottom: T.space.sm },
   sheetRow: { flexDirection: 'row', alignItems: 'center', gap: T.space.md, minHeight: 56, paddingHorizontal: T.space.xs },
-  sheetLabel: { fontSize: T.font.body, fontWeight: '600' },
 });

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kamera Stempel Lokasi",
     "slug": "kamera-stempel-lokasi",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -50,7 +50,8 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      "expo-font"
     ]
   }
 }

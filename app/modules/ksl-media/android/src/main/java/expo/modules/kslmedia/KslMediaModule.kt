@@ -4,6 +4,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
+import java.io.File
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -11,10 +13,19 @@ import expo.modules.kotlin.modules.ModuleDefinition
 private const val TERMUX_PACKAGE = "com.termux"
 private const val TERMUX_BIN = "/data/data/com.termux/files/usr/bin"
 private const val TERMUX_HOME = "/data/data/com.termux/files/home"
+private val WHATSAPP_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 class KslMediaModule : Module() {
   private val context
     get() = appContext.reactContext ?: throw CodedException("ERR_NO_CONTEXT", "Konteks aplikasi tidak tersedia", null)
+
+  private fun isInstalled(pkg: String): Boolean =
+    try {
+      context.packageManager.getPackageInfo(pkg, 0)
+      true
+    } catch (e: PackageManager.NameNotFoundException) {
+      false
+    }
 
   override fun definition() = ModuleDefinition {
     Name("KslMedia")
@@ -39,15 +50,35 @@ class KslMediaModule : Module() {
       mapOf("deleted" to done, "failed" to failed)
     }
 
-    /** Apakah aplikasi Termux terpasang. */
-    Function("isTermuxInstalled") {
+    /**
+     * Kirim manual: buka WhatsApp langsung di chat tujuan (extra "jid") dengan foto & caption siap kirim.
+     * Bila WhatsApp dan WhatsApp Business sama-sama terpasang, Android menampilkan pilihan.
+     */
+    AsyncFunction("shareToWhatsApp") { fileUri: String, jid: String?, caption: String? ->
+      val installed = WHATSAPP_PACKAGES.filter { isInstalled(it) }
+      if (installed.isEmpty()) return@AsyncFunction mapOf("ok" to false, "error" to "not_installed")
+      val path = Uri.parse(fileUri).path ?: return@AsyncFunction mapOf("ok" to false, "error" to "bad_uri")
+      val contentUri = FileProvider.getUriForFile(context, context.packageName + ".SharingFileProvider", File(path))
+      val send = Intent(Intent.ACTION_SEND).apply {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, contentUri)
+        if (!caption.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, caption)
+        if (!jid.isNullOrBlank()) putExtra("jid", jid)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (installed.size == 1) setPackage(installed[0])
+      }
+      val launch = if (installed.size == 1) send else Intent.createChooser(send, "Kirim lewat")
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
       try {
-        context.packageManager.getPackageInfo(TERMUX_PACKAGE, 0)
-        true
-      } catch (e: PackageManager.NameNotFoundException) {
-        false
+        (appContext.currentActivity ?: context).startActivity(launch)
+        mapOf("ok" to true, "error" to null)
+      } catch (e: Exception) {
+        mapOf("ok" to false, "error" to (e.message ?: e.javaClass.simpleName))
       }
     }
+
+    /** Apakah aplikasi Termux terpasang. */
+    Function("isTermuxInstalled") { isInstalled(TERMUX_PACKAGE) }
 
     /**
      * Menjalankan `ksl <args>` di latar belakang Termux lewat RUN_COMMAND.

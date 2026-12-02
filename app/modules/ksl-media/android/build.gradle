@@ -16,3 +16,8 @@ android {
     abortOnError false
   }
 }
+
+dependencies {
+  // FileProvider untuk membagikan foto ke WhatsApp (versi tertinggi di proyek tetap dipakai).
+  implementation "androidx.core:core:1.13.1"
+}

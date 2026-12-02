@@ -17,11 +17,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 import { useApp } from '../AppContext';
+import { useSendNow } from '../components/SendSheet';
 import { StampOverlay } from '../components/StampOverlay';
-import { Btn, Icon, IconButton } from '../components/ui';
+import { Btn, Icon, IconButton, Notice } from '../components/ui';
 import { buildCaption, photoFileName } from '../format';
 import { useService } from '../ServiceContext';
-import { ripple, T } from '../theme';
+import { F, ripple, T, type } from '../theme';
 import type { HistoryItem, Recipient, StampData } from '../types';
 import type { CapturedPhoto } from './CameraScreen';
 
@@ -43,7 +44,9 @@ interface Props {
 
 export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props) {
   const { settings, recipients, defaultRecipient, recordPhoto, recordSaved } = useApp();
-  const { history, addPhoto, sendItem } = useService();
+  const { history, addPhoto, sendItem, sendManual } = useService();
+  const [manualMsg, setManualMsg] = useState<string | null>(null);
+  const { trigger, sheet } = useSendNow();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const viewRef = useRef<ComponentRef<typeof View>>(null);
@@ -136,7 +139,7 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
     if (!historyId) return;
     if (!waReady) return onOpenWhatsApp();
     if (!to) return setPickerOpen(true);
-    sendItem(historyId, to);
+    trigger(historyId, to);
   };
 
   const composingNow = !finalUri && saveState === 'pending';
@@ -166,12 +169,38 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
         </View>
 
         <View style={styles.panel}>
-          <Status
-            tone={composingNow ? 'busy' : saveState === 'saved' ? 'ok' : 'bad'}
-            text={composingNow ? 'Menyusun foto…' : saveState === 'saved' ? 'Tersimpan di galeri' : `Belum tersimpan: ${saveError ?? ''}`}
-            sub={saveState === 'saved' && settings.autoDelete24h ? 'Terhapus otomatis dari galeri setelah 24 jam' : undefined}
-          />
-          {entry && <SendStatus entry={entry} />}
+          <View style={styles.progress}>
+            <Steps
+              steps={[
+                { label: 'Disusun', state: composingNow ? 'busy' : finalUri ? 'done' : 'error' },
+                { label: 'Tersimpan', state: saveState === 'saved' ? 'done' : saveState === 'failed' ? 'error' : composingNow ? 'todo' : 'busy' },
+                {
+                  label: entry?.status === 'manual' ? 'Manual' : 'Terkirim',
+                  state:
+                    entry?.status === 'sent' || entry?.status === 'manual'
+                      ? 'done'
+                      : entry?.status === 'sending'
+                        ? 'busy'
+                        : entry?.status === 'failed'
+                          ? 'error'
+                          : entry?.status === 'queued'
+                            ? 'wait'
+                            : 'todo',
+                },
+              ]}
+            />
+            <View style={styles.progressDivider} />
+            {saveState === 'failed' ? (
+              <Status tone="bad" text="Belum tersimpan ke galeri" sub={saveError ?? undefined} />
+            ) : entry ? (
+              <SendStatus entry={entry} />
+            ) : (
+              <Status tone="busy" text={composingNow ? 'Menyusun foto…' : 'Menyimpan…'} />
+            )}
+            {saveState === 'saved' && settings.autoDelete24h ? (
+              <Text style={[type.small, { marginLeft: 40 }]}>Foto di galeri terhapus otomatis setelah 24 jam.</Text>
+            ) : null}
+          </View>
           {!waReady && (
             <Pressable onPress={onOpenWhatsApp} accessibilityRole="button" style={styles.link}>
               <Text style={styles.linkText}>WhatsApp belum diatur — ketuk untuk mengatur</Text>
@@ -201,6 +230,7 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: insets.bottom + T.space.md }]}>
+        {manualMsg && <Notice tone="danger">{manualMsg}</Notice>}
         <Btn label={primary.label} icon={primary.icon} onPress={primary.onPress} disabled={!finalUri || st === 'sending'} />
         <View style={styles.row}>
           {st === 'sent' ? (
@@ -210,7 +240,21 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
           ) : (
             <Btn label="Ulangi" icon="camera-reverse-outline" kind="secondary" onPress={onNext} style={{ flex: 1 }} />
           )}
-          <Btn label="Bagikan" icon="share-social-outline" kind="secondary" onPress={share} disabled={!finalUri} style={{ flex: 1 }} />
+          {(st === 'queued' || st === 'failed') && historyId ? (
+            <Btn
+              label="Kirim manual"
+              icon="chatbubble-ellipses-outline"
+              kind="secondary"
+              onPress={async () => {
+                setManualMsg(null);
+                const r = await sendManual(historyId, target ?? undefined);
+                if (!r.ok) setManualMsg(r.error ?? 'Gagal membuka WhatsApp');
+              }}
+              style={{ flex: 1 }}
+            />
+          ) : (
+            <Btn label="Bagikan" icon="share-social-outline" kind="secondary" onPress={share} disabled={!finalUri} style={{ flex: 1 }} />
+          )}
         </View>
       </View>
 
@@ -257,9 +301,44 @@ export function PreviewScreen({ item, onChange, onNext, onOpenWhatsApp }: Props)
           />
         </View>
       </Modal>
+      {sheet}
     </View>
   );
 }
+
+type StepState = 'todo' | 'busy' | 'wait' | 'done' | 'error';
+
+/** Indikator 3 langkah: Disusun → Tersimpan → Terkirim. */
+function Steps({ steps }: { steps: { label: string; state: StepState }[] }) {
+  const color = (st: StepState) =>
+    ({ done: T.color.primary, busy: T.color.primary, wait: T.color.accent, error: T.color.destructive, todo: T.color.border })[st];
+  return (
+    <View style={styles.steps} accessible accessibilityLabel={steps.map((x) => `${x.label}: ${stepText(x.state)}`).join(', ')}>
+      {steps.map((st, i) => (
+        <View key={st.label} style={styles.step}>
+          <View style={styles.stepTrack}>
+            <View style={[styles.stepLine, { backgroundColor: i === 0 ? 'transparent' : color(steps[i - 1].state === 'done' ? 'done' : 'todo') }]} />
+            <View style={[styles.stepDot, { borderColor: color(st.state), backgroundColor: st.state === 'done' ? color(st.state) : T.color.surface }]}>
+              {st.state === 'done' ? (
+                <Icon name="checkmark" size={14} color={T.color.onPrimary} />
+              ) : st.state === 'busy' ? (
+                <ActivityIndicator size="small" color={T.color.primary} style={{ transform: [{ scale: 0.6 }] }} />
+              ) : st.state === 'wait' ? (
+                <Icon name="time" size={14} color={T.color.accent} />
+              ) : st.state === 'error' ? (
+                <Icon name="close" size={14} color={T.color.destructive} />
+              ) : null}
+            </View>
+            <View style={[styles.stepLine, { backgroundColor: i === steps.length - 1 ? 'transparent' : color(st.state === 'done' ? 'done' : 'todo') }]} />
+          </View>
+          <Text style={[styles.stepLabel, st.state !== 'todo' && { color: T.color.foreground }]}>{st.label}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const stepText = (st: StepState) => ({ todo: 'belum', busy: 'sedang berjalan', wait: 'menunggu', done: 'selesai', error: 'gagal' })[st];
 
 /** Status kiriman dari antrean/riwayat (diperbarui langsung). */
 export function SendStatus({ entry }: { entry: HistoryItem }) {
@@ -279,6 +358,8 @@ export function SendStatus({ entry }: { entry: HistoryItem }) {
       );
     case 'failed':
       return <Status tone="bad" text={`Gagal kirim ke ${to}`} sub={entry.lastError} />;
+    case 'manual':
+      return <Status tone="ok" text={`Dikirim manual ke ${to}`} sub="Lewat aplikasi WhatsApp — tidak dikirim ulang otomatis." />;
     default:
       return <Status tone="idle" text="Belum dikirim" />;
   }
@@ -301,12 +382,20 @@ function Status({ tone, text, sub }: { tone: 'busy' | 'ok' | 'bad' | 'wait' | 'i
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: T.color.background },
   panel: { padding: T.space.md, gap: T.space.md },
+  progress: { backgroundColor: T.color.surface, borderRadius: T.radius.lg, padding: T.space.md, gap: T.space.md },
+  progressDivider: { height: StyleSheet.hairlineWidth, backgroundColor: T.color.border },
+  steps: { flexDirection: 'row' },
+  step: { flex: 1, alignItems: 'center', gap: 6 },
+  stepTrack: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch' },
+  stepLine: { flex: 1, height: 2 },
+  stepDot: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  stepLabel: { fontFamily: F.semibold, fontSize: 12, color: T.color.muted },
   row: { flexDirection: 'row', gap: T.space.sm },
   status: { flexDirection: 'row', alignItems: 'flex-start', gap: T.space.md },
-  statusText: { fontSize: T.font.body, fontWeight: '600', color: T.color.foreground },
-  sub: { fontSize: T.font.small, color: T.color.muted, marginTop: 2, lineHeight: 19 },
+  statusText: { fontSize: T.font.body, fontFamily: F.semibold, color: T.color.foreground },
+  sub: { fontFamily: F.regular, fontSize: T.font.small, color: T.color.muted, marginTop: 2, lineHeight: 19 },
   link: { minHeight: T.touch, justifyContent: 'center' },
-  linkText: { fontSize: T.font.label, color: T.color.primary, fontWeight: '700', textDecorationLine: 'underline' },
+  linkText: { fontSize: T.font.label, color: T.color.primary, fontFamily: F.bold, textDecorationLine: 'underline' },
   target: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -318,13 +407,13 @@ const styles = StyleSheet.create({
     borderColor: T.color.border,
     overflow: 'hidden',
   },
-  targetLabel: { fontSize: T.font.small, color: T.color.muted, fontWeight: '600' },
-  targetValue: { fontSize: T.font.body, color: T.color.foreground, fontWeight: '700', marginTop: 2 },
+  targetLabel: { fontSize: T.font.small, color: T.color.muted, fontFamily: F.semibold },
+  targetValue: { fontSize: T.font.body, color: T.color.foreground, fontFamily: F.bold, marginTop: 2 },
   footer: { paddingHorizontal: T.space.md, paddingTop: T.space.md, gap: T.space.sm, backgroundColor: T.color.surface, borderTopWidth: 1, borderTopColor: T.color.divider },
   backdrop: { flex: 1, backgroundColor: T.color.scrim },
   sheet: { backgroundColor: T.color.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: T.space.md, gap: T.space.sm },
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sheetTitle: { fontSize: T.font.h2, fontWeight: '700', color: T.color.foreground },
+  sheetTitle: { fontSize: T.font.h2, fontFamily: F.bold, color: T.color.foreground },
   pickRow: { flexDirection: 'row', gap: T.space.md, minHeight: 56, alignItems: 'center' },
-  pickLabel: { flex: 1, fontSize: T.font.body, fontWeight: '600', color: T.color.foreground },
+  pickLabel: { flex: 1, fontSize: T.font.body, fontFamily: F.semibold, color: T.color.foreground },
 });
